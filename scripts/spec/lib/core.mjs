@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const PACKAGE_NAME = '@tiangong-lca/tidas-spec';
-export const SPEC_VERSION = '0.3.1';
+export const SPEC_VERSION = '0.3.2';
 export const MANIFEST_VERSION = 1;
 // Points at the license files rather than naming a single SPDX identifier: the
 // tools notice is verified, but per-artifact licensing of the embedded
@@ -180,6 +180,17 @@ export function decodeUtf8(buffer, label) {
   return text;
 }
 
+const JSON_ESCAPES = Object.freeze({
+  '"': '"',
+  '\\': '\\',
+  '/': '/',
+  b: '\b',
+  f: '\f',
+  n: '\n',
+  r: '\r',
+  t: '\t',
+});
+
 // A duplicate object key is silent data loss: JSON.parse keeps the last value
 // and the earlier value disappears without any error. Detecting it needs a
 // token scan, because the parser has already collapsed the duplicate away.
@@ -206,11 +217,17 @@ export function assertNoDuplicateJsonKeys(text, label) {
       if (char === '\\') {
         const escape = text[index + 1];
         if (escape === 'u') {
-          out += String.fromCharCode(Number.parseInt(text.slice(index + 2, index + 6), 16));
+          const hex = text.slice(index + 2, index + 6);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
+            return fail('JSON_PARSE', `${label}: invalid unicode escape at offset ${index}`);
+          }
+          out += String.fromCharCode(Number.parseInt(hex, 16));
           index += 6;
-        } else {
-          out += escape;
+        } else if (escape !== undefined && Object.hasOwn(JSON_ESCAPES, escape)) {
+          out += JSON_ESCAPES[escape];
           index += 2;
+        } else {
+          return fail('JSON_PARSE', `${label}: invalid escape sequence at offset ${index}`);
         }
       } else if (char === '"') {
         index += 1;

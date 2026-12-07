@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { buildCandidate, checkCandidate, resolveSourceRevision, writeManifest } from '../../scripts/spec/lib/build.mjs';
+import { SPEC_VERSION, archiveFileName } from '../../scripts/spec/lib/core.mjs';
 import { loadAssetSet } from '../../scripts/spec/lib/inventory.mjs';
 import { verifyCandidate } from '../../scripts/spec/lib/verify.mjs';
 import { REPO_ROOT, cleanupTempRoots, makeTempRoot, snapshotTree } from '../helpers/fixture.mjs';
@@ -411,16 +412,120 @@ test('an asserted revision that disagrees with the receipt is rejected', () => {
   const root = committedRepository();
   const revision = qualify(root);
   buildCandidate(root, { sourceRevision: revision });
+  const wrongRevision = { commit: 'a'.repeat(40), treeState: 'clean', qualification: 'qualified', repository: null };
   const result = verifyCandidate({
     repoRoot: root,
     stages: ['identity', 'manifest', 'package', 'archive'],
-    expectedSourceRevision: { commit: 'a'.repeat(40), treeState: 'clean', qualification: 'qualified', repository: null },
+    expectedSourceRevision: wrongRevision,
   });
   assert.equal(result.diagnostics.ok, false, 'a disagreed revision must not verify');
   assert.ok(
     result.diagnostics.errors.some((item) => item.code.includes('ARCHIVE_BINDING_SOURCE')),
     `expected an ARCHIVE_BINDING_SOURCE failure, got ${result.diagnostics.errors.map((item) => item.code).join(', ')}`,
   );
+
+  // checkCandidate must also enforce expectedSourceRevision rather than ignoring it.
+  assert.throws(() => checkCandidate(root, { expectedSourceRevision: wrongRevision }), (error) => error.code === 'CHECK_DRIFT');
+
+  // Non-archive stage subsets must also enforce expectedSourceRevision.
+  const manifestOnlyWrong = verifyCandidate({
+    repoRoot: root,
+    stages: ['identity', 'manifest', 'package'],
+    expectedSourceRevision: wrongRevision,
+  });
+  assert.equal(manifestOnlyWrong.diagnostics.ok, false);
+  assert.ok(manifestOnlyWrong.diagnostics.errors.some((item) => item.code.includes('ARCHIVE_BINDING_SOURCE')));
+
+  const manifestOnlyMatch = verifyCandidate({
+    repoRoot: root,
+    stages: ['identity', 'manifest', 'package'],
+    expectedSourceRevision: revision,
+  });
+  assert.equal(manifestOnlyMatch.diagnostics.ok, true, JSON.stringify(manifestOnlyMatch.diagnostics.errors, null, 2));
+});
+
+test('non-archive verification with --expect-source-commit rejects a package without a receipt', () => {
+  const root = committedRepository();
+  rmSync(path.join(root, 'build'), { recursive: true, force: true });
+  const fakeCommit = '0'.repeat(40);
+  const result = verifyCandidate({
+    repoRoot: root,
+    stages: ['identity', 'manifest', 'package'],
+    expectedSourceRevision: { commit: fakeCommit, treeState: 'clean', qualification: 'qualified', repository: null },
+  });
+  assert.equal(result.diagnostics.ok, false);
+  assert.ok(
+    result.diagnostics.errors.some((item) => item.code.includes('ARCHIVE_BINDING_MISSING')),
+    `expected ARCHIVE_BINDING_MISSING, got ${result.diagnostics.errors.map((item) => item.code).join(', ')}`,
+  );
+
+  const cli = spawnSync(
+    process.execPath,
+    [path.join(REPO_ROOT, 'scripts/spec/verify.mjs'), '--root', root, '--stage', 'identity', '--stage', 'manifest', '--stage', 'package', '--expect-source-commit', fakeCommit, '--quiet'],
+    { encoding: 'utf8' },
+  );
+  assert.notEqual(cli.status, 0, 'CLI must fail when --expect-source-commit has no receipt even without archive stage');
+});
+
+test('build.mjs --qualify --check enforces the qualified source revision in the receipt', () => {
+  const root = committedRepository();
+  // Commit exists, artifacts match content, but receipt is still a draft.
+  const draftCheck = spawnSync(
+    process.execPath,
+    [path.join(REPO_ROOT, 'scripts/spec/build.mjs'), '--root', root, '--qualify', '--check'],
+    { encoding: 'utf8' },
+  );
+  assert.notEqual(draftCheck.status, 0, '--qualify --check must fail when receipt is not qualified at HEAD');
+
+  // After qualifying at HEAD, --qualify --check passes.
+  buildCandidate(root, { sourceRevision: qualify(root) });
+  const qualifiedCheck = spawnSync(
+    process.execPath,
+    [path.join(REPO_ROOT, 'scripts/spec/build.mjs'), '--root', root, '--qualify', '--check'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(qualifiedCheck.status, 0, qualifiedCheck.stderr);
+
+  // Moving HEAD invalidates the receipt revision for --qualify --check.
+  git(root, ['-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '--message', 'fixture: move HEAD']);
+  const staleCheck = spawnSync(
+    process.execPath,
+    [path.join(REPO_ROOT, 'scripts/spec/build.mjs'), '--root', root, '--qualify', '--check'],
+    { encoding: 'utf8' },
+  );
+  assert.notEqual(staleCheck.status, 0, '--qualify --check must fail when HEAD differs from receipt commit');
+});
+
+test('tagged release archives are immutable in both checkCandidate and buildCandidate', () => {
+  const root = committedRepository();
+  const tag = `v${SPEC_VERSION}`;
+  const archiveRelative = `release/${archiveFileName()}`;
+  git(root, ['tag', tag]);
+
+  // Identical content at the tagged version still passes check and rebuild.
+  checkCandidate(root);
+  buildCandidate(root);
+
+  // Changing a shipped file without bumping the version must be refused without overwriting artifacts.
+  const manifestBefore = readFileSync(path.join(root, 'spec-manifest.json'));
+  const archiveBefore = readFileSync(path.join(root, archiveRelative));
+  writeFileSync(path.join(root, 'README.md'), `${readFileSync(path.join(root, 'README.md'), 'utf8')}\npost-tag edit\n`);
+
+  assert.throws(() => checkCandidate(root), (error) => error.code === 'TAGGED_VERSION_IMMUTABLE');
+  assert.throws(() => buildCandidate(root), (error) => error.code === 'TAGGED_VERSION_IMMUTABLE');
+  assert.deepEqual(readFileSync(path.join(root, 'spec-manifest.json')), manifestBefore, 'refused build must not overwrite spec-manifest.json');
+  assert.deepEqual(readFileSync(path.join(root, archiveRelative)), archiveBefore, 'refused build must not overwrite tagged release archive');
+
+  // Mutating a historical tagged archive on disk is also refused by checkCandidate.
+  const histRoot = committedRepository();
+  const histArchive = path.join(histRoot, 'release', 'tiangong-lca-tidas-spec-0.3.1.tgz');
+  writeFileSync(histArchive, Buffer.from('original-v0.3.1-archive'));
+  git(histRoot, ['add', 'release/tiangong-lca-tidas-spec-0.3.1.tgz']);
+  git(histRoot, ['-c', 'commit.gpgsign=false', 'commit', '--quiet', '--message', 'fixture: add historical 0.3.1 archive']);
+  git(histRoot, ['tag', 'v0.3.1']);
+  checkCandidate(histRoot);
+  writeFileSync(histArchive, Buffer.from('mutated-v0.3.1-archive'));
+  assert.throws(() => checkCandidate(histRoot), (error) => error.code === 'TAGGED_VERSION_IMMUTABLE');
 });
 
 test('a malformed revision in the receipt is rejected', () => {

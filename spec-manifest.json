@@ -2,9 +2,9 @@
   "manifestVersion": 1,
   "package": {
     "name": "@tiangong-lca/tidas-spec",
-    "version": "0.3.1"
+    "version": "0.3.2"
   },
-  "specVersion": "0.3.1",
+  "specVersion": "0.3.2",
   "source": {
     "repository": "https://github.com/tiangong-lca/tidas-toolkit",
     "repositoryId": "tidas-toolkit",
@@ -687,29 +687,29 @@
     },
     {
       "path": "README.md",
-      "sha256": "829775941b7a4b95ac0eba555c0296e27a48b00bcb3f0a3ae00734a42c5d920b",
-      "contentSha256": "829775941b7a4b95ac0eba555c0296e27a48b00bcb3f0a3ae00734a42c5d920b",
+      "sha256": "9c13f7676bdb6a6a725bab248653b2fb58b519a7304149123796848823b4d046",
+      "contentSha256": "9c13f7676bdb6a6a725bab248653b2fb58b519a7304149123796848823b4d046",
       "origin": "tidas-spec",
       "source": null
     },
     {
       "path": "assets/tidas/methodologies/tidas_flows.yaml",
-      "sha256": "bbf43f598c22e908ac58a939688b17715a8b62dea77278c610fb03092d48591b",
-      "contentSha256": "bbf43f598c22e908ac58a939688b17715a8b62dea77278c610fb03092d48591b",
+      "sha256": "bd7dbc9d958c4624346e23e5847540a02cf3a5b3899f12fb846fcca85b0adfe1",
+      "contentSha256": "bd7dbc9d958c4624346e23e5847540a02cf3a5b3899f12fb846fcca85b0adfe1",
       "origin": "tidas-spec",
       "source": null
     },
     {
       "path": "assets/tidas/methodologies/tidas_processes.yaml",
-      "sha256": "9a735f852d6bef5c0505557664541428a887365a53d47622eb2458e188eeddec",
-      "contentSha256": "9a735f852d6bef5c0505557664541428a887365a53d47622eb2458e188eeddec",
+      "sha256": "e6562b20ad4074ef905008770812c1f3e1a3b6c43fa094e3762d195ffe1de165",
+      "contentSha256": "e6562b20ad4074ef905008770812c1f3e1a3b6c43fa094e3762d195ffe1de165",
       "origin": "tidas-spec",
       "source": null
     },
     {
       "path": "assets/tidas/rules/public-rules.v1.json",
-      "sha256": "462310e9e59b01484379ae2d9db8dd8c765acd03e291040249d3b856ebdea9a4",
-      "contentSha256": "462310e9e59b01484379ae2d9db8dd8c765acd03e291040249d3b856ebdea9a4",
+      "sha256": "7686919b341266d0e9498dbbb3918069ab901f3e6f5fa62c167f03a330fc0835",
+      "contentSha256": "7686919b341266d0e9498dbbb3918069ab901f3e6f5fa62c167f03a330fc0835",
       "origin": "tidas-spec",
       "source": null
     },
@@ -1041,15 +1041,15 @@
     },
     {
       "path": "package.json",
-      "sha256": "f0388fedaf472cedf328ee90ef6daa51222cc48677845735ebd99b974251e75d",
-      "contentSha256": "f0388fedaf472cedf328ee90ef6daa51222cc48677845735ebd99b974251e75d",
+      "sha256": "91873ab3d1178f9df1e05d12c86eb491fc446c7210bd0cda63003442f7b141f6",
+      "contentSha256": "91873ab3d1178f9df1e05d12c86eb491fc446c7210bd0cda63003442f7b141f6",
       "origin": "tidas-spec",
       "source": null
     },
     {
       "path": "reviewed-baseline.json",
-      "sha256": "293211cc66fe1c0f0d86ea0cec81575bc94afd629f871025d237caf6b5ceddda",
-      "contentSha256": "293211cc66fe1c0f0d86ea0cec81575bc94afd629f871025d237caf6b5ceddda",
+      "sha256": "e546c79ab8c57c94e63ce9f2e59ca0a2c937f248b3a13809957455bfe2410610",
+      "contentSha256": "e546c79ab8c57c94e63ce9f2e59ca0a2c937f248b3a13809957455bfe2410610",
       "origin": "tidas-spec",
       "source": null
     },
@@ -1062,8 +1062,8 @@
     }
   ],
   "aggregates": {
-    "filesSha256": "aab05c4e26bcfd46924b5a17e91a787f1f205c8e5c93551549e4c46f7bea3489",
-    "filesContentSha256": "aab05c4e26bcfd46924b5a17e91a787f1f205c8e5c93551549e4c46f7bea3489"
+    "filesSha256": "52b0e6955696718fc68f2b242fe0f0f16c9e5a05df4c4a01fbeebcac7a4c13b1",
+    "filesContentSha256": "52b0e6955696718fc68f2b242fe0f0f16c9e5a05df4c4a01fbeebcac7a4c13b1"
   },
   "selfHash": {
     "note": "The manifest cannot contain its own digest. Its identity is the `files`/`aggregates` block above, bound externally by the archive digest record produced alongside the candidate archive; see docs/specification.md."

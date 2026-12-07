@@ -8,6 +8,7 @@
 // dependency: every header field is fixed by this file, so the same inputs
 // produce the same bytes on macOS, Linux, and CI.
 
+import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fail } from './core.mjs';
 
@@ -91,8 +92,27 @@ function headerFor(entryPath, size) {
  * @param {Buffer} tar Uncompressed tar bytes.
  * @returns {{entry: string, content: Buffer}[]}
  */
+function verifyHeaderChecksum(header, offset) {
+  const raw = readCString(header, 148, 8).trim();
+  if (!/^[0-7]+$/.test(raw)) {
+    fail('TAR_CHECKSUM', `archive header at offset ${offset} has invalid octal checksum ${JSON.stringify(raw)}`);
+  }
+  const expected = Number.parseInt(raw, 8);
+  let actual = 0;
+  for (let index = 0; index < BLOCK; index += 1) {
+    actual += index >= 148 && index < 156 ? 0x20 : header[index];
+  }
+  if (actual !== expected) {
+    fail('TAR_CHECKSUM', `archive header checksum mismatch at offset ${offset}: expected ${expected}, computed ${actual}`);
+  }
+}
+
 export function readTarEntries(tar) {
+  if (tar.length === 0 || tar.length % BLOCK !== 0) {
+    fail('TAR_TRUNCATED', `archive length (${tar.length} bytes) is not a positive multiple of ${BLOCK}-byte tar blocks`);
+  }
   const entries = [];
+  const seen = new Set();
   let offset = 0;
   let zeroBlocks = 0;
   while (offset + BLOCK <= tar.length) {
@@ -103,21 +123,46 @@ export function readTarEntries(tar) {
       if (zeroBlocks === 2) break;
       continue;
     }
-    zeroBlocks = 0;
+    if (zeroBlocks > 0) {
+      fail('TAR_TRUNCATED', `archive contains a single zero block before entry at offset ${offset}`);
+    }
+    verifyHeaderChecksum(header, offset);
     const name = readCString(header, 0, NAME_MAX);
     const prefix = readCString(header, 345, PREFIX_MAX);
-    const size = Number.parseInt(readCString(header, 124, 12).trim() || '0', 8);
+    const rawSize = readCString(header, 124, 12).trim();
+    if (!/^[0-7]+$/.test(rawSize)) {
+      fail('TAR_SIZE', `archive entry at offset ${offset} has invalid octal size ${JSON.stringify(rawSize)}`);
+    }
+    const size = Number.parseInt(rawSize, 8);
+    if (!Number.isSafeInteger(size) || size < 0) {
+      fail('TAR_SIZE', `archive entry at offset ${offset} has invalid size ${rawSize}`);
+    }
     const typeflag = String.fromCharCode(header[156]);
-    const path = prefix === '' ? name : `${prefix}/${name}`;
-    if (path.startsWith('/') || path.split('/').includes('..')) {
-      fail('TAR_PATH', `archive entry escapes the archive root: ${path}`);
+    const entryPath = prefix === '' ? name : `${prefix}/${name}`;
+    if (entryPath === '' || entryPath.startsWith('/') || entryPath.split('/').includes('..')) {
+      fail('TAR_PATH', `archive entry escapes the archive root: ${entryPath}`);
     }
     if (typeflag !== '0' && typeflag !== '\0') {
-      fail('TAR_ENTRY_TYPE', `archive entry ${path} is not a regular file (typeflag ${JSON.stringify(typeflag)})`);
+      fail('TAR_ENTRY_TYPE', `archive entry ${entryPath} is not a regular file (typeflag ${JSON.stringify(typeflag)})`);
     }
+    const normalized = path.posix.normalize(entryPath);
+    if (seen.has(normalized)) {
+      fail('TAR_DUPLICATE', `archive contains duplicate entry: ${entryPath}`);
+    }
+    seen.add(normalized);
     offset += BLOCK;
-    entries.push({ entry: path, content: tar.subarray(offset, offset + size) });
-    offset += Math.ceil(size / BLOCK) * BLOCK;
+    const paddedSize = Math.ceil(size / BLOCK) * BLOCK;
+    if (offset + paddedSize > tar.length) {
+      fail('TAR_TRUNCATED', `archive entry ${entryPath} declares ${size} bytes, exceeding archive length`);
+    }
+    entries.push({ entry: entryPath, content: tar.subarray(offset, offset + size) });
+    offset += paddedSize;
+  }
+  if (zeroBlocks !== 2) {
+    fail('TAR_TRUNCATED', `archive is missing the two-block end-of-archive zero trailer (found ${zeroBlocks} zero block(s))`);
+  }
+  if (!tar.subarray(offset).every((byte) => byte === 0)) {
+    fail('TAR_TRUNCATED', `archive contains unexpected non-zero bytes after end-of-archive marker at offset ${offset}`);
   }
   return entries;
 }

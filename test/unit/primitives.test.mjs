@@ -99,6 +99,21 @@ test('duplicate-key scanner rejects an unterminated string', () => {
   expectSpecError(() => assertNoDuplicateJsonKeys('{"a":"unterminated}', 'test'), 'JSON_PARSE');
 });
 
+test('duplicate-key scanner decodes RFC 8259 escapes accurately', () => {
+  // Escaped control characters must not collide with their unescaped letters.
+  assertNoDuplicateJsonKeys('{"\\n":1,"n":2,"\\t":3,"t":4,"\\b":5,"b":6,"\\f":7,"f":8,"\\r":9,"r":10}', 'test');
+  assertNoDuplicateJsonKeys('{"\\\\\\"":"a","\\"":"b","\\\\":1,"\\/":2,"a":"\\\\"}', 'test');
+  // Equivalent escape representations of the same key must be caught as duplicates.
+  expectSpecError(() => assertNoDuplicateJsonKeys('{"\\n":1,"\\u000a":2}', 'test'), 'JSON_DUPLICATE_KEY');
+  expectSpecError(() => assertNoDuplicateJsonKeys('{"\\t":1,"\\u0009":2}', 'test'), 'JSON_DUPLICATE_KEY');
+  expectSpecError(() => assertNoDuplicateJsonKeys('{"a\\\\":1,"a\\u005c":2}', 'test'), 'JSON_DUPLICATE_KEY');
+  // Unknown or malformed escapes are syntax errors, never passed through.
+  expectSpecError(() => assertNoDuplicateJsonKeys('{"\\x":1}', 'test'), 'JSON_PARSE');
+  expectSpecError(() => assertNoDuplicateJsonKeys('{"\\u123":1}', 'test'), 'JSON_PARSE');
+  expectSpecError(() => assertNoDuplicateJsonKeys('{"\\uZZZZ":1}', 'test'), 'JSON_PARSE');
+  expectSpecError(() => assertNoDuplicateJsonKeys('{"a\\', 'test'), 'JSON_PARSE');
+});
+
 // ---------------------------------------------------------------------------
 // JSON pointers
 // ---------------------------------------------------------------------------
@@ -319,6 +334,100 @@ test('the anchor index records a duplicate anchor instead of picking one', () =>
     { packagePath: 'assets/tidas/schemas/a.json', pointer: '/properties/A' },
     { packagePath: 'assets/tidas/schemas/a.json', pointer: '/properties/B' },
   ]);
+});
+
+test('anchorsFor reports duplicate anchors under custom absolute and nested $id scopes', () => {
+  const customRoot = catalogFor({
+    'assets/tidas/schemas/a.json': {
+      $id: 'https://example.invalid/schemas/a.json',
+      properties: { A: { $id: '#dup' }, B: { $id: '#dup' } },
+    },
+  });
+  assert.deepEqual(anchorsFor(customRoot, 'assets/tidas/schemas/a.json').duplicates.get('dup'), [
+    { packagePath: 'assets/tidas/schemas/a.json', pointer: '/properties/A' },
+    { packagePath: 'assets/tidas/schemas/a.json', pointer: '/properties/B' },
+  ]);
+
+  const nestedScope = catalogFor({
+    'assets/tidas/schemas/a.json': {
+      definitions: {
+        Nested: {
+          $id: 'nested.json',
+          properties: { A: { $id: '#dup' }, B: { $id: '#dup' } },
+        },
+      },
+    },
+  });
+  assert.deepEqual(anchorsFor(nestedScope, 'assets/tidas/schemas/a.json').duplicates.get('dup'), [
+    { packagePath: 'assets/tidas/schemas/a.json', pointer: '/definitions/Nested/properties/A' },
+    { packagePath: 'assets/tidas/schemas/a.json', pointer: '/definitions/Nested/properties/B' },
+  ]);
+});
+
+test('a relative root $id is resolved once and its same-document anchors resolve', () => {
+  const catalog = catalogFor({
+    'assets/tidas/schemas/a.json': {
+      $id: 'sub/a.json',
+      properties: {
+        target: { $id: '#myAnchor', type: 'string' },
+        ref: { $ref: '#myAnchor' },
+      },
+    },
+  });
+  const { resources } = resourceIndexOf(catalog);
+  assert.ok(resources.has('tidas-spec:///assets/tidas/schemas/sub/a.json'));
+  assert.equal(resources.has('tidas-spec:///assets/tidas/schemas/sub/sub/a.json'), false);
+  assert.deepEqual(
+    resolveReference('#myAnchor', 'assets/tidas/schemas/a.json', catalog, '/properties/ref'),
+    { packagePath: 'assets/tidas/schemas/a.json', pointer: '/properties/target' },
+  );
+  const { found } = closureErrors({
+    'assets/tidas/schemas/a.json': {
+      $id: 'sub/a.json',
+      properties: {
+        target: { $id: '#myAnchor', type: 'string' },
+        ref: { $ref: '#myAnchor' },
+      },
+    },
+  });
+  assert.deepEqual(found.filter((entry) => entry.startsWith('reference:')), []);
+});
+
+test('a sibling $id beside $ref does not hijack base URI resolution', () => {
+  const { found } = closureErrors({
+    'assets/tidas/schemas/a.json': {
+      properties: {
+        p: { $ref: './b.json', $id: 'https://example.invalid/hijack.json' },
+        q: { $ref: '#/$defs/Reached' },
+      },
+      $defs: {
+        Reached: { $ref: './b.json', $id: 'https://example.invalid/reached-hijack.json' },
+      },
+    },
+    'assets/tidas/schemas/b.json': { type: 'string' },
+  });
+  assert.deepEqual(found.filter((entry) => entry.startsWith('reference:')), []);
+});
+
+test('relative parent references under an absolute $id do not falsely trigger REF_ESCAPE', () => {
+  const catalog = catalogFor({
+    'assets/tidas/schemas/a.json': {
+      $id: 'https://example.invalid/x/y/a.json',
+      properties: { p: { $ref: '../b.json' } },
+    },
+    'assets/tidas/schemas/b.json': {
+      $id: 'https://example.invalid/x/b.json',
+      type: 'string',
+    },
+  });
+  assert.deepEqual(
+    resolveReference('../b.json', 'assets/tidas/schemas/a.json', catalog, '/properties/p'),
+    { packagePath: 'assets/tidas/schemas/b.json', pointer: '' },
+  );
+  expectSpecError(
+    () => resolveReference('../undeclared.json', 'assets/tidas/schemas/a.json', catalog, '/properties/p'),
+    'REF_NETWORK',
+  );
 });
 
 test('re-registering the same anchor declaration is idempotent', () => {
@@ -695,4 +804,60 @@ test('tar reader refuses a traversal entry', () => {
   tar[154] = 0;
   tar[155] = 0x20;
   expectSpecError(() => readTarEntries(tar), 'TAR_PATH');
+});
+
+function repairTarHeaderChecksum(header) {
+  header.fill(0x20, 148, 156);
+  let checksum = 0;
+  for (const byte of header) checksum += byte;
+  header.write(checksum.toString(8).padStart(6, '0'), 148, 'ascii');
+  header[154] = 0;
+  header[155] = 0x20;
+}
+
+test('tar reader validates header checksum', () => {
+  const tar = gunzipSync(createDeterministicTarGz([{ entry: 'package/a.txt', content: Buffer.from('hello') }]));
+  // Flip a header byte without updating the checksum.
+  tar[100] ^= 0x01;
+  expectSpecError(() => readTarEntries(tar), 'TAR_CHECKSUM');
+
+  // Non-octal checksum field is also rejected.
+  const badField = gunzipSync(createDeterministicTarGz([{ entry: 'package/a.txt', content: Buffer.from('hello') }]));
+  badField.write('zzzzzz', 148, 'ascii');
+  expectSpecError(() => readTarEntries(badField), 'TAR_CHECKSUM');
+});
+
+test('tar reader rejects non-octal size fields', () => {
+  const tar = gunzipSync(createDeterministicTarGz([{ entry: 'package/a.txt', content: Buffer.from('hello') }]));
+  tar.write('zzzzzzzzzzz', 124, 'ascii');
+  tar[135] = 0;
+  repairTarHeaderChecksum(tar.subarray(0, 512));
+  expectSpecError(() => readTarEntries(tar), 'TAR_SIZE');
+});
+
+test('tar reader rejects truncated entry payloads and missing zero-block trailers', () => {
+  const valid = gunzipSync(createDeterministicTarGz([{ entry: 'package/a.txt', content: Buffer.from('0123456789') }]));
+  // Truncated mid-payload (header + 4 bytes).
+  expectSpecError(() => readTarEntries(valid.subarray(0, 516)), 'TAR_TRUNCATED');
+  // Truncated before end-of-archive zero trailer (only 1 zero block left).
+  expectSpecError(() => readTarEntries(valid.subarray(0, valid.length - 512)), 'TAR_TRUNCATED');
+  // Missing both trailing zero blocks completely.
+  expectSpecError(() => readTarEntries(valid.subarray(0, valid.length - 1024)), 'TAR_TRUNCATED');
+  // Header claims a larger payload than the remaining archive length.
+  const oversize = Buffer.from(valid);
+  oversize.write((4096).toString(8).padStart(11, '0'), 124, 'ascii');
+  oversize[135] = 0;
+  repairTarHeaderChecksum(oversize.subarray(0, 512));
+  expectSpecError(() => readTarEntries(oversize), 'TAR_TRUNCATED');
+});
+
+test('tar reader rejects duplicate entry paths', () => {
+  const first = gunzipSync(createDeterministicTarGz([{ entry: 'package/a.txt', content: Buffer.from('tampered') }]));
+  const second = gunzipSync(createDeterministicTarGz([{ entry: 'package/a.txt', content: Buffer.from('clean') }]));
+  const duplicated = Buffer.concat([first.subarray(0, first.length - 1024), second]);
+  expectSpecError(() => readTarEntries(duplicated), 'TAR_DUPLICATE');
+
+  const dotPrefixed = gunzipSync(createDeterministicTarGz([{ entry: './package/a.txt', content: Buffer.from('tampered') }]));
+  const shadowed = Buffer.concat([dotPrefixed.subarray(0, dotPrefixed.length - 1024), second]);
+  expectSpecError(() => readTarEntries(shadowed), 'TAR_DUPLICATE');
 });

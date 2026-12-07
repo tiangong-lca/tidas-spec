@@ -22,9 +22,9 @@ checkPaths:
   - LICENSE
   - .gitignore
   - .docpact/config.yaml
-lastReviewedAt: 2026-11-27
-lastReviewedCommit: 67079534319d0285c623a7fba19519246678b408
-lastReviewedNote: "Spec #48 reviewed patch version 0.3.1, the original 0.3.0 public archive and the unchanged content and release qualification boundaries."
+lastReviewedAt: 2026-12-07
+lastReviewedCommit: 50b13d7a161eba4366bd203391b0bd8936d56ab7
+lastReviewedNote: "Spec #56 restored immutable v0.3.1 archive bytes, prepared patch candidate 0.3.2 with tagged-archive immutability checks, source-revision assertion enforcement, offline $ref closure, tar integrity, JSON escape-key scanning, and methodology/public-rule schema alignment; repository ownership, branch policy, and guarded publication boundaries remain unchanged."
 related:
   - README.md
   - .docpact/config.yaml

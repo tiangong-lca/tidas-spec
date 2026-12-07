@@ -587,17 +587,6 @@ export function resourceIndexOf(catalog) {
     // declaration. See `resourceIndexOfReached` for the dynamic half of the
     // index: subschemas reached through a real reference are indexed even when
     // they are stored under an otherwise unknown keyword.
-    const rootId = readIdentifier(entry.document);
-    const documentBase = rootId !== null && !rootId.startsWith('#')
-      ? resolveBaseUri(rootId, retrievalBase) ?? retrievalBase
-      : retrievalBase;
-    if (documentBase !== retrievalBase) {
-      recordResource(resources, conflicts, unresolvable, documentBase, packagePath, '', catalog.schemaDirectories);
-    }
-    if (rootId !== null && rootId.startsWith('#')) {
-      registerAnchor(catalog, documentBase, rootId, packagePath, '');
-    }
-
     const visit = (node, pointer, currentBase, inSchemaPosition) => {
       if (node === null || typeof node !== 'object') return;
       if (Array.isArray(node)) {
@@ -606,6 +595,9 @@ export function resourceIndexOf(catalog) {
         if (inSchemaPosition) node.forEach((item, index) => visit(item, `${pointer}/${index}`, currentBase, true));
         return;
       }
+      // Draft 7 core section 8.3: sibling keywords beside `$ref` (including
+      // `$id`) are ignored and do not establish a resource or anchor.
+      if (typeof node.$ref === 'string') return;
 
       const identifier = readIdentifier(node);
       let nestedBase = currentBase;
@@ -625,7 +617,7 @@ export function resourceIndexOf(catalog) {
         visit(child, childPointer, nestedBase, true);
       }
     };
-    visit(entry.document, '', documentBase, true);
+    visit(entry.document, '', retrievalBase, true);
   }
 
   const index = { resources, conflicts, unresolvable };
@@ -653,6 +645,7 @@ function resourceIndexOfReached(catalog, node, packagePath, pointer) {
       current.forEach((item, index_) => visit(item, `${currentPointer}/${index_}`, currentBase));
       return;
     }
+    if (typeof current.$ref === 'string') return;
     const identifier = readIdentifier(current);
     let nestedBase = currentBase;
     if (identifier !== null && !identifier.startsWith('#')) {
@@ -722,7 +715,7 @@ function registerAnchor(catalog, baseUri, identifier, packagePath, pointer) {
   if (existing !== undefined) {
     if (existing.packagePath === packagePath && existing.pointer === pointer) return;
     if (!index.duplicates.has(name)) index.duplicates.set(name, [existing]);
-    if (!index.duplicates.get(name).some((entry) => entry.pointer === pointer)) {
+    if (!index.duplicates.get(name).some((entry) => entry.packagePath === packagePath && entry.pointer === pointer)) {
       index.duplicates.get(name).push({ packagePath, pointer });
     }
     return;
@@ -755,8 +748,10 @@ export function anchorsFor(catalog, packagePath) {
   const duplicates = new Map();
   const anchors = new Map();
   const rootBase = baseUriFor(packagePath);
+  const { resources } = resourceIndexOf(catalog);
   for (const [baseUri, index] of catalog.anchorIndexes) {
-    if (baseUri !== rootBase && packagePathFromBase(baseUri) !== packagePath) continue;
+    const resource = resources.get(baseUri);
+    if (resource?.packagePath !== packagePath && baseUri !== rootBase && packagePathFromBase(baseUri) !== packagePath) continue;
     for (const [name, anchor] of index.anchors) {
       if (!anchors.has(name)) anchors.set(name, anchor.pointer);
     }
@@ -980,7 +975,9 @@ function resolveReferenceUri(reference, base, label) {
 
 /** Whether a relative path walks above the package root. */
 function escapesPackageRoot(base, relativePath) {
-  const basePath = packagePathFromBase(base) ?? '';
+  const basePath = packagePathFromBase(base);
+  if (basePath === null) return false;
+  if (splitAbsoluteReference(relativePath) !== null) return false;
   const depth = basePath.split('/').length - 1;
   let remaining = depth;
   for (const segment of relativePath.split('/')) {
