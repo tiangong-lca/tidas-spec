@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
-import { canonicalJson, formatJson, hashCanonicalJson, assertNoDuplicateJsonKeys, sha256Hex, SpecError } from '../../scripts/spec/lib/core.mjs';
+import { canonicalJson, diffJson, formatJson, hashCanonicalJson, assertNoDuplicateJsonKeys, sha256Hex, SpecError } from '../../scripts/spec/lib/core.mjs';
 import { readTarEntries, createDeterministicTarGz } from '../../scripts/spec/lib/tar.mjs';
 import { anchorsFor, buildCatalog, checkClosure, classifySiblingKeyword, collectReferences, decodeFragmentOnce, decodeJsonPointerToken, escapePointerToken, INSTANCE_DATA_KEYWORDS, pointerExists, prepareCatalog, resolveReference, resourceIndexOf } from '../../scripts/spec/lib/refs.mjs';
 import { globToRegExp } from '../../scripts/spec/lib/package-content.mjs';
@@ -656,13 +656,15 @@ test('closure does not invent references inside instance data', () => {
   assert.deepEqual(found, []);
 });
 
-test('collectReferences follows reachable references only', () => {
+test('collectReferences follows reachable references only and records fromPointer', () => {
   const catalog = catalogFor({
     'assets/tidas/schemas/a.json': { $defs: { Used: { $ref: '#/$defs/Leaf' }, Leaf: { type: 'string' }, Unused: { $ref: '#/$defs/Absent' } }, $ref: '#/$defs/Used' },
   });
   const references = collectReferences(catalog);
   const list = [...references.values()].map((entry) => entry.reference).sort();
   assert.deepEqual(list, ['#/$defs/Leaf', '#/$defs/Used']);
+  assert.equal(references.get('assets/tidas/schemas/a.json#').fromPointer, '');
+  assert.equal(references.get('assets/tidas/schemas/a.json#/$defs/Used').fromPointer, '/$defs/Used');
 });
 
 // ---------------------------------------------------------------------------
@@ -712,8 +714,16 @@ test('contractNode keeps an empty object rather than dropping it', () => {
 });
 
 // ---------------------------------------------------------------------------
-// lock comparison
+// structural JSON and lock comparison
 // ---------------------------------------------------------------------------
+
+test('diffJson compares JSON values and describes missing keys as nothing', () => {
+  assert.deepEqual(diffJson({ a: 1, b: [true, 'x'] }, { a: 1, b: [true, 'x'] }), []);
+  assert.deepEqual(diffJson({ a: 1 }, {}), ['/a: expected 1, found nothing']);
+  assert.deepEqual(diffJson({}, { a: 1 }), ['/a: expected nothing, found 1']);
+  assert.deepEqual(diffJson({ a: [1] }, { a: { x: 1 } }), ['/a: expected [1], found {"x":1}']);
+  assert.deepEqual(diffJson({ a: 1 }, { a: 2 }, 'manifest'), ['manifest/a: expected 1, found 2']);
+});
 
 test('diffLocks reports no differences for equal values', () => {
   assert.deepEqual(diffLocks({ a: 1, b: { c: 2 } }, { a: 1, b: { c: 2 } }), []);
@@ -722,7 +732,7 @@ test('diffLocks reports no differences for equal values', () => {
 test('diffLocks reports structural differences with their path', () => {
   const differences = diffLocks({ a: { b: 1 } }, { a: { b: 2 } });
   assert.equal(differences.length, 1);
-  assert.match(differences[0], /\/a\/b/);
+  assert.match(differences[0], /^schema\.lock\.json\/a\/b:/);
 });
 
 test('diffLocks reports missing and extra keys by path', () => {

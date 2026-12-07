@@ -68,7 +68,6 @@
 // `SCHEMA_DIRECTORIES` states where a schema may live, so a reference cannot
 // reach into package metadata that happens to be a shipped file.
 
-import path from 'node:path';
 import { fail } from './core.mjs';
 
 /** Keywords that hold a single subschema. */
@@ -607,7 +606,7 @@ export function resourceIndexOf(catalog) {
           unresolvable.push({ identifier, pointer: `${packagePath}#${pointer}`, base: currentBase });
         } else {
           nestedBase = resolved;
-          recordResource(resources, conflicts, unresolvable, resolved, packagePath, pointer, catalog.schemaDirectories);
+          registerResource(resources, conflicts, resolved, packagePath, pointer);
         }
       } else if (identifier !== null && inSchemaPosition) {
         registerAnchor(catalog, currentBase, identifier, packagePath, pointer);
@@ -672,7 +671,7 @@ function readIdentifier(node) {
 }
 
 /**
- * Record one declared resource base.
+ * Record one declared or retrieval resource base.
  *
  * A declared `$id` is locally available by definition: it names a subschema of a
  * file this package ships, so resolving through it never requires a fetch. It may
@@ -680,22 +679,16 @@ function readIdentifier(node) {
  * would require the network is a *reference* to a base no document declares, and
  * that is reported by the resolver, not here.
  */
-function recordResource(resources, conflicts, _unresolvable, baseUri, packagePath, pointer) {
-  registerResource(resources, conflicts, baseUri, packagePath, pointer);
-}
-
 function registerResource(resources, conflicts, baseUri, packagePath, pointer, kind = 'declared') {
   const existing = resources.get(baseUri);
   if (existing === undefined) {
     resources.set(baseUri, { packagePath, pointer, kind });
     return;
   }
-  if (existing.packagePath === packagePath && existing.pointer === pointer) return;
   // The retrieval URI and a root `$id` legitimately name the same location; that
   // is an alias, not a conflict. Two *declarations* naming one base is a real
   // conflict, because a reference through it would pick one silently.
-  const sameLocation = existing.packagePath === packagePath && existing.pointer === pointer;
-  if (sameLocation) return;
+  if (existing.packagePath === packagePath && existing.pointer === pointer) return;
   if (kind === 'retrieval' || existing.kind === 'retrieval') return;
   conflicts.push({ baseUri, first: existing, second: { packagePath, pointer } });
 }
@@ -1108,7 +1101,7 @@ export function collectReferences(catalog) {
     visited.add(identity);
     const reference = typeof node.$ref === 'string' ? node.$ref : null;
     if (reference !== null) {
-      found.set(identity, { reference, from: packagePath });
+      found.set(identity, { reference, from: packagePath, fromPointer: pointer });
       try {
         const resolved = resolveReference(reference, packagePath, catalog, pointer);
         walk(descend(catalog.byPath.get(resolved.packagePath).document, resolved.pointer), resolved.pointer, resolved.packagePath);

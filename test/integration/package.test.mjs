@@ -24,7 +24,7 @@ import { sha256Hex } from '../../scripts/spec/lib/core.mjs';
 import { buildCandidate, checkCandidate } from '../../scripts/spec/lib/build.mjs';
 import { loadAssetSet } from '../../scripts/spec/lib/inventory.mjs';
 import { verifyCandidate } from '../../scripts/spec/lib/verify.mjs';
-import * as packageContent from '../../scripts/spec/lib/package-content.mjs';
+import { resolvePackagedFiles } from '../../scripts/spec/lib/package-content.mjs';
 import { REPO_ROOT, cleanupTempRoots, makeBuildableFixture, makeTempRoot, makeToolchainFixture, readFixtureJson, snapshotTree } from '../helpers/fixture.mjs';
 
 const ARCHIVE_FILE = 'tiangong-lca-tidas-spec-0.3.2.tgz';
@@ -341,7 +341,6 @@ test('the repository declares its toolchain in one non-published place', () => {
   assert.ok(/^use-node-version=24\.19\.0$/m.test(readFileSync(path.join(REPO_ROOT, '.npmrc'), 'utf8')));
 
   // The published package must not carry it.
-  const { resolvePackagedFiles } = require_package_content();
   assert.equal(resolvePackagedFiles(REPO_ROOT).files.includes('toolchain.json'), false);
 
   // This run must satisfy the declaration, or the suite is describing a
@@ -424,10 +423,6 @@ test('the toolchain check accepts a declaration that matches the running toolcha
 /** Run the toolchain check with an explicit script path and environment. */
 function runToolchainCheck({ script, env }) {
   return spawnSync(process.execPath, [script], { encoding: 'utf8', env });
-}
-
-function require_package_content() {
-  return packageContent;
 }
 
 test('the drift check reports which archive comparison ran', () => {

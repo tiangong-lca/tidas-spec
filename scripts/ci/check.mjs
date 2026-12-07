@@ -40,9 +40,9 @@ for (const step of steps) {
   process.stdout.write(`\n=== ${step.name} ===\n`);
   const result = spawnSync(step.command, step.args, { cwd: repoRoot, stdio: 'inherit' });
   if (result.error !== undefined) {
-    process.stderr.write(`${step.name} could not run: ${result.error.message}\n`);
+    process.stderr.write(`${step.name} could not run: ${result.error.message}; stopping.\n`);
     results.push({ name: step.name, status: 127 });
-    continue;
+    break;
   }
   results.push({ name: step.name, status: result.status ?? 1 });
   if (result.status !== 0) {

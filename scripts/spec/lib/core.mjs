@@ -157,6 +157,38 @@ export function formatJson(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+function describeJsonValue(value) {
+  if (value === undefined) return 'nothing';
+  return JSON.stringify(value);
+}
+
+/**
+ * Compare two JSON-shaped values and report every structural difference by path.
+ */
+export function diffJson(expected, actual, pointer = '') {
+  const differences = [];
+  const compare = (a, b, at) => {
+    if (Array.isArray(a) || Array.isArray(b)) {
+      if (!Array.isArray(a) || !Array.isArray(b)) {
+        differences.push(`${at}: expected ${describeJsonValue(a)}, found ${describeJsonValue(b)}`);
+        return;
+      }
+      if (a.length !== b.length) differences.push(`${at}: length ${a.length} != ${b.length}`);
+      for (let index = 0; index < Math.max(a.length, b.length); index += 1) compare(a[index], b[index], `${at}/${index}`);
+      return;
+    }
+    if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
+      for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+        compare(a[key], b[key], `${at}/${key}`);
+      }
+      return;
+    }
+    if (a !== b) differences.push(`${at}: expected ${describeJsonValue(a)}, found ${describeJsonValue(b)}`);
+  };
+  compare(expected, actual, pointer);
+  return differences;
+}
+
 export function readJsonStrict(buffer, label) {
   const text = decodeUtf8(buffer, label);
   assertNoDuplicateJsonKeys(text, label);

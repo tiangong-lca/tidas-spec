@@ -502,27 +502,6 @@ function carryForwardRevision(repoRoot, receiptPath, manifest) {
 }
 
 /**
- * The source revision a receipt already records, or null when it has none.
- *
- * The receipt stores the revision in its binding form (commit, tree state,
- * repository, and how it was validated). It is mapped back to the revision form
- * the build carries, so the two shapes stay separate: the binding form is what a
- * reviewer reads, the revision form is what the build passes around.
- */
-function existingReceiptRevision(receiptPath) {
-  let record;
-  try {
-    record = JSON.parse(readFileSync(receiptPath, 'utf8'));
-  } catch {
-    return null;
-  }
-  const source = record?.sourceRevision;
-  if (source === null || typeof source !== 'object') return null;
-  if (source.treeState !== 'clean' || !/^[0-9a-f]{40}$/.test(source.commit ?? '')) return null;
-  return qualifiedSourceRevision({ commit: source.commit, treeState: source.treeState, repository: source.repository ?? null });
-}
-
-/**
  * The fields that determine the archive's bytes.
  *
  * Recorded in full and compared in full: a partial comparison would claim byte
@@ -558,19 +537,6 @@ function describeArchiveEntries(archiveBytes) {
   } catch {
     return null;
   }
-}
-
-/** The committed manifest as data, or null when it is absent or unreadable. */
-function readCommittedManifest(repoRoot) {
-  try {
-    return JSON.parse(readFileSync(path.join(repoRoot, MANIFEST_PATH), 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
-function looksLikeSourceRevision(value) {
-  return value !== null && typeof value === 'object' && typeof value.qualification === 'string';
 }
 
 /** The candidate receipt as data, or null when it is absent or unreadable. */

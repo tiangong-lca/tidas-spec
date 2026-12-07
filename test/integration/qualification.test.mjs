@@ -18,9 +18,11 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { buildCandidate, checkCandidate, resolveSourceRevision, writeManifest } from '../../scripts/spec/lib/build.mjs';
+import { gunzipSync } from 'node:zlib';
+import { buildArchiveBytes, buildCandidate, checkCandidate, resolveSourceRevision, writeManifest } from '../../scripts/spec/lib/build.mjs';
 import { SPEC_VERSION, archiveFileName } from '../../scripts/spec/lib/core.mjs';
 import { loadAssetSet } from '../../scripts/spec/lib/inventory.mjs';
+import { readTarEntries } from '../../scripts/spec/lib/tar.mjs';
 import { verifyCandidate } from '../../scripts/spec/lib/verify.mjs';
 import { REPO_ROOT, cleanupTempRoots, makeTempRoot, snapshotTree } from '../helpers/fixture.mjs';
 
@@ -576,12 +578,10 @@ test('writing the manifest directly is content-only and does not create build st
   assert.equal(writeManifest(root).sha256, sha256);
   assert.equal(writeManifest(root).serialized, serialized);
   assert.ok(!existsSync(path.join(root, 'build')), 'writing the manifest must not create build state');
-  // And it is exactly the manifest the archive carries.
-  const { buildArchiveBytes } = await_import_build();
   assert.ok(manifest.files.length > 0);
-  void buildArchiveBytes;
+  // And it is exactly the manifest the archive carries.
+  const built = buildArchiveBytes(root, { manifestText: serialized });
+  const manifestEntry = readTarEntries(gunzipSync(built.archive)).find((item) => item.entry === 'package/spec-manifest.json');
+  assert.ok(manifestEntry, 'archive must contain package/spec-manifest.json');
+  assert.equal(manifestEntry.content.toString('utf8'), serialized);
 });
-
-function await_import_build() {
-  return { buildArchiveBytes: null };
-}

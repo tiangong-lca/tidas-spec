@@ -23,8 +23,8 @@ checkPaths:
   - .gitignore
   - .docpact/config.yaml
 lastReviewedAt: 2026-12-07
-lastReviewedCommit: 50b13d7a161eba4366bd203391b0bd8936d56ab7
-lastReviewedNote: "Spec #56 restored immutable v0.3.1 archive bytes, prepared patch candidate 0.3.2 with tagged-archive immutability checks, source-revision assertion enforcement, offline $ref closure, tar integrity, JSON escape-key scanning, and methodology/public-rule schema alignment; repository ownership, branch policy, and guarded publication boundaries remain unchanged."
+lastReviewedCommit: 635475b7d5e7c9015adca0e68dac34b50c74adb7
+lastReviewedNote: "Spec #58 added real cross-language $ref conformance tests and nested $id pointer-scope propagation, enforced pinned toolchain checks in publish-spec-release.yml, stopped check.mjs immediately on spawn errors, added hermetic tests for import-tidas-spec-source.mjs and update-schema-lock.mjs, deduplicated JSON/lock diffing, eliminated redundant schema-catalog traversal in verifyReferenceClosure, and removed dead script code/test stubs while preserving immutable release archives; repository ownership, branch policy, and guarded publication boundaries remain unchanged."
 related:
   - README.md
   - .docpact/config.yaml
