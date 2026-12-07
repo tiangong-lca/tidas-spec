@@ -36,6 +36,7 @@ import {
   SPEC_VERSION,
   archiveFileName,
   canonicalJson,
+  diffJson,
   fail,
   formatJson,
   hashCanonicalJson,
@@ -333,17 +334,11 @@ function checkSchemaLock(repoRoot, assetSet) {
  * imposed as a rule.
  */
 function verifyReferenceClosure(assetSet, diagnostics) {
-  const documents = new Map();
-  for (const [relative, value] of assetSet.json) {
-    if (relative.startsWith(`${ASSET_ROOT}/schemas/`) || relative.startsWith(`${ASSET_ROOT}/schemas_zh/`)) {
-      documents.set(relative, value);
-    }
-  }
-  const catalog = buildCatalog(documents);
+  const catalog = buildSchemaCatalog(assetSet);
 
   let failures = 0;
   const annotationsOnly = [];
-  const siblingConflicts = [];
+  const conflicts = [];
   const unclassifiedSiblings = [];
   const report = (entry) => {
     if (entry.kind === 'structure' && entry.code === 'ref-sibling-unclassified') {
@@ -359,7 +354,7 @@ function verifyReferenceClosure(assetSet, diagnostics) {
       return;
     }
     if (entry.kind === 'structure' && entry.code === 'ref-sibling-conflict') {
-      siblingConflicts.push(entry);
+      conflicts.push(entry);
       return;
     }
     failures += 1;
@@ -392,7 +387,7 @@ function verifyReferenceClosure(assetSet, diagnostics) {
   const references = collectReferences(catalog);
   const crossLanguage = [];
   for (const [identity, entry] of references) {
-    const target = safeResolve(entry.reference, entry.from, catalog);
+    const target = safeResolve(entry.reference, entry.from, catalog, entry.fromPointer);
     if (target === null) continue;
     const fromEnglish = entry.from.startsWith(`${ASSET_ROOT}/schemas/`);
     const fromChinese = entry.from.startsWith(`${ASSET_ROOT}/schemas_zh/`);
@@ -403,11 +398,16 @@ function verifyReferenceClosure(assetSet, diagnostics) {
     }
   }
 
-  // The source finding, assembled from what the walk actually saw rather than
-  // from a hardcoded expectation. Counts, keyword patterns and locations all come
-  // out of the documents, so a change to the source changes this record. The same
-  // analysis is what the manifest records, so report and artifact cannot diverge.
-  const sourceFinding = analyseSiblingFindings(assetSet);
+  // The source finding, assembled directly from the single closure walk above
+  // and memoised on the asset set for `buildManifest`, so report and artifact
+  // cannot diverge and the schema catalog is only traversed once.
+  const sourceFinding = buildSiblingFindingsRecord({
+    conflicts,
+    nonAsserting: annotationsOnly.length,
+    unclassified: unclassifiedSiblings.length,
+    total: references.size,
+  });
+  assetSet.siblingFindings = sourceFinding;
 
   if (sourceFinding.references > 0) {
     diagnostics.warn(
@@ -467,6 +467,26 @@ function verifyReferenceClosure(assetSet, diagnostics) {
   };
 }
 
+function buildSchemaCatalog(assetSet) {
+  const documents = new Map();
+  for (const [relative, value] of assetSet.json) {
+    if (relative.startsWith(`${ASSET_ROOT}/schemas/`) || relative.startsWith(`${ASSET_ROOT}/schemas_zh/`)) {
+      documents.set(relative, value);
+    }
+  }
+  return buildCatalog(documents);
+}
+
+function buildSiblingFindingsRecord({ conflicts, nonAsserting, unclassified, total }) {
+  return {
+    ...summariseSiblingFinding(conflicts),
+    nonAssertingReferences: nonAsserting,
+    unclassifiedReferences: unclassified,
+    referencesWithoutSiblings: total - conflicts.length - nonAsserting - unclassified,
+    totalReferences: total,
+  };
+}
+
 /**
  * Analyse the schema documents for `$ref`-sibling findings.
  *
@@ -477,13 +497,7 @@ function verifyReferenceClosure(assetSet, diagnostics) {
  */
 export function analyseSiblingFindings(assetSet) {
   if (assetSet.siblingFindings !== undefined) return assetSet.siblingFindings;
-  const documents = new Map();
-  for (const [relative, value] of assetSet.json) {
-    if (relative.startsWith(`${ASSET_ROOT}/schemas/`) || relative.startsWith(`${ASSET_ROOT}/schemas_zh/`)) {
-      documents.set(relative, value);
-    }
-  }
-  const catalog = buildCatalog(documents);
+  const catalog = buildSchemaCatalog(assetSet);
   const conflicts = [];
   let nonAsserting = 0;
   let unclassified = 0;
@@ -499,13 +513,7 @@ export function analyseSiblingFindings(assetSet) {
   // an unclassified extension sibling, or it has no siblings at all.
   // `collectReferences` is the population those four partition.
   const total = collectReferences(catalog).size;
-  const finding = {
-    ...summariseSiblingFinding(conflicts),
-    nonAssertingReferences: nonAsserting,
-    unclassifiedReferences: unclassified,
-    referencesWithoutSiblings: total - conflicts.length - nonAsserting - unclassified,
-    totalReferences: total,
-  };
+  const finding = buildSiblingFindingsRecord({ conflicts, nonAsserting, unclassified, total });
   assetSet.siblingFindings = finding;
   return finding;
 }
@@ -543,9 +551,9 @@ export function summariseSiblingFinding(events) {
   };
 }
 
-function safeResolve(reference, from, catalog) {
+function safeResolve(reference, from, catalog, fromPointer = '') {
   try {
-    return resolveReference(reference, from, catalog);
+    return resolveReference(reference, from, catalog, fromPointer);
   } catch {
     return null;
   }
@@ -896,44 +904,10 @@ function verifyManifest(repoRoot, diagnostics, state) {
 }
 
 
-function diffJson(expected, actual, pointer = '') {
-  const out = [];
-  const walk = (a, b, at) => {
-    if (Array.isArray(a) || Array.isArray(b)) {
-      if (!Array.isArray(a) || !Array.isArray(b)) {
-        out.push(`${at}: expected ${JSON.stringify(a)}, found ${JSON.stringify(b)}`);
-        return;
-      }
-      if (a.length !== b.length) out.push(`${at}: length ${a.length} != ${b.length}`);
-      for (let index = 0; index < Math.max(a.length, b.length); index += 1) walk(a[index], b[index], `${at}/${index}`);
-      return;
-    }
-    if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
-      for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) walk(a[key], b[key], `${at}/${key}`);
-      return;
-    }
-    if (a !== b) out.push(`${at}: expected ${JSON.stringify(a)}, found ${JSON.stringify(b)}`);
-  };
-  walk(expected, actual, pointer);
-  return out;
-}
-
 // ---------------------------------------------------------------------------
 // package
 // ---------------------------------------------------------------------------
 
-/**
- * Files npm rewrites while packing.
- *
- * The npm client re-emits `package.json` from the parsed document: it drops
- * `packageManager` and writes the keys in its own order. That file therefore
- * cannot be byte-identical between the repository, the canonical archive, and an
- * npm-installed copy. Every other entry must be.
- *
- * The allowance is deliberately narrow and checked rather than assumed: the two
- * forms must be equal after removing exactly this field, so any real metadata
- * difference still fails. See docs/specification.md.
- */
 /**
  * Non-asset files a published package is expected to carry.
  *
@@ -1383,5 +1357,3 @@ function run(diagnostics, id, fn) {
   const outcome = diagnostics.check(id, fn);
   return outcome.ok ? outcome.result : undefined;
 }
-
-export { readJsonStrict, listFilesRecursive, canonicalJson };

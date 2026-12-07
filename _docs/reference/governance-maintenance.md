@@ -14,8 +14,8 @@ checkPaths:
   - .docpact/**
   - _docs/reference/governance-maintenance.md
 lastReviewedAt: 2026-12-07
-lastReviewedCommit: 50b13d7a161eba4366bd203391b0bd8936d56ab7
-lastReviewedNote: "Spec #56 reviewed unchanged governance maintenance boundaries alongside patch candidate 0.3.2, restored immutable v0.3.1 archive bytes, and hardened build/verification checks."
+lastReviewedCommit: 635475b7d5e7c9015adca0e68dac34b50c74adb7
+lastReviewedNote: "Spec #58 reviewed unchanged governance maintenance boundaries alongside Phase-2 test hardening, release toolchain enforcement, and dead-script cleanup."
 ---
 
 The repository contract remains [AGENTS.md](../../AGENTS.md), and the published

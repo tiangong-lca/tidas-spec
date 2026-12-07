@@ -77,11 +77,16 @@ jobs:
         with:
           node-version: '24.19.0'
 
-      - name: Enable Corepack and install tooling
+      - name: Enable Corepack and provision pinned pnpm
         run: |
           corepack enable
           corepack prepare "pnpm@$(node -p "require('./toolchain.json').pnpm")" --activate
-          corepack pnpm install --frozen-lockfile
+
+      - name: Require the pinned toolchain
+        run: node scripts/ci/require-toolchain.mjs
+
+      - name: Install development dependencies
+        run: corepack pnpm install --frozen-lockfile
 
       - name: Verify the candidate before any release write
         env:

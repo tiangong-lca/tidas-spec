@@ -1759,46 +1759,115 @@ test('the four sibling categories partition the reached references exactly', asy
 test('a valid cross-language reference is not rejected for crossing a language boundary', async () => {
   // The earlier revision forbade English -> Chinese on the premise that English
   // is authoritative. No approved disposition establishes that, so a
-  // cross-language reference must resolve like any other.
+  // cross-language reference must resolve like any other and be surfaced as a
+  // cross-language warning.
+  const crossRef = '../schemas_zh/tidas_contacts_category.json#/$defs/Contact';
   const root = await mutatedFixture((target) => {
     const document = readFixtureJson(target, EN_CONTACTS);
-    document.properties.marker = { $ref: './tidas_contacts_category.json#/$defs/Contact' };
+    document.properties.marker = { $ref: crossRef };
     writeFixtureJson(target, EN_CONTACTS, document);
   });
   const result = await verifyInProcess(root, ['identity']);
   const referenceFailures = result.diagnostics.errors.filter((item) => item.code.includes('reference-closure'));
-  assert.deepEqual(referenceFailures, [], `a resolvable reference must not be rejected: ${JSON.stringify(referenceFailures)}`);
+  assert.deepEqual(referenceFailures, [], `a resolvable cross-language reference must not be rejected: ${JSON.stringify(referenceFailures)}`);
+
+  const expectedEntry = {
+    from: `${EN_CONTACTS}#/properties/marker`,
+    reference: crossRef,
+    target: 'assets/tidas/schemas_zh/tidas_contacts_category.json',
+  };
+  const report = result.diagnostics.items.find((item) => item.code === 'identity/reference-closure:passed');
+  assert.ok(report, 'the closure check must report crossLanguageReferences');
+  assert.deepEqual(report.detail.crossLanguageReferences, [expectedEntry]);
+
+  const warning = result.diagnostics.warnings.find((item) => item.code === 'identity/reference-closure/cross-language');
+  assert.ok(warning, `expected a cross-language warning, got ${JSON.stringify(result.diagnostics.warnings.map((item) => item.code))}`);
+  assert.equal(warning.detail.count, 1);
+  assert.deepEqual(warning.detail.references, [expectedEntry]);
 });
 
 test('a cross-language reference is resolved in both directions', async () => {
-  // English -> Chinese and Chinese -> English are treated identically.
+  // English -> Chinese and Chinese -> English are treated identically and both
+  // directions are surfaced in crossLanguageReferences and the warning.
+  const enToZhRef = '../schemas_zh/tidas_contacts_category.json#/$defs/Contact';
+  const zhToEnRef = '../schemas/tidas_contacts_category.json#/$defs/Contact';
   const root = await mutatedFixture((target) => {
     const english = readFixtureJson(target, EN_CONTACTS);
-    english.definitions = { ...(english.definitions ?? {}), Shared: { type: 'string' } };
-    english.properties.marker = { $ref: '#/definitions/Shared' };
+    english.properties.marker = { $ref: enToZhRef };
     writeFixtureJson(target, EN_CONTACTS, english);
 
     const chinese = readFixtureJson(target, ZH_CONTACTS);
-    chinese.definitions = { ...(chinese.definitions ?? {}), Shared: { type: 'string' } };
-    chinese.properties.marker = { $ref: '#/definitions/Shared' };
+    chinese.properties.marker = { $ref: zhToEnRef };
     writeFixtureJson(target, ZH_CONTACTS, chinese);
   });
   const result = await verifyInProcess(root, ['identity']);
   const referenceFailures = result.diagnostics.errors.filter((item) => item.code.includes('reference-closure'));
-  assert.deepEqual(referenceFailures, [], `references must resolve in either language: ${JSON.stringify(referenceFailures)}`);
+  assert.deepEqual(referenceFailures, [], `cross-language references must resolve in either direction: ${JSON.stringify(referenceFailures)}`);
+
+  const expectedEntries = [
+    {
+      from: `${EN_CONTACTS}#/properties/marker`,
+      reference: enToZhRef,
+      target: 'assets/tidas/schemas_zh/tidas_contacts_category.json',
+    },
+    {
+      from: `${ZH_CONTACTS}#/properties/marker`,
+      reference: zhToEnRef,
+      target: 'assets/tidas/schemas/tidas_contacts_category.json',
+    },
+  ];
+  const report = result.diagnostics.items.find((item) => item.code === 'identity/reference-closure:passed');
+  assert.ok(report, 'the closure check must report crossLanguageReferences');
+  assert.deepEqual(report.detail.crossLanguageReferences, expectedEntries);
+
+  const warning = result.diagnostics.warnings.find((item) => item.code === 'identity/reference-closure/cross-language');
+  assert.ok(warning, `expected a cross-language warning, got ${JSON.stringify(result.diagnostics.warnings.map((item) => item.code))}`);
+  assert.equal(warning.detail.count, 2);
+  assert.deepEqual(warning.detail.references, expectedEntries);
 });
 
-test('the cross-language arrangement is reported as a fact, not enforced', async () => {
-  const { loadAssetSet } = await import('../../scripts/spec/lib/inventory.mjs');
-  const { verifyCandidate: verify } = await import('../../scripts/spec/lib/verify.mjs');
-  const result = verify({ repoRoot: REPO_ROOT, stages: ['identity'] });
+test('a cross-language reference under a nested $id scope resolves against its pointer base', async () => {
+  // Resolving without `fromPointer` falls back to the document root base and
+  // would misclassify this reference as same-language (`schemas/`).
+  const root = await mutatedFixture((target) => {
+    const english = readFixtureJson(target, EN_CONTACTS);
+    english.properties.nestedScope = {
+      $id: '../schemas_zh/nested_scope.json',
+      type: 'object',
+      properties: {
+        cross: { $ref: 'tidas_contacts_category.json#/$defs/Contact' },
+      },
+    };
+    writeFixtureJson(target, EN_CONTACTS, english);
+  });
+  const result = await verifyInProcess(root, ['identity']);
+  const referenceFailures = result.diagnostics.errors.filter((item) => item.code.includes('reference-closure'));
+  assert.deepEqual(referenceFailures, [], `nested-scope cross-language reference must resolve: ${JSON.stringify(referenceFailures)}`);
+
+  const expectedEntry = {
+    from: `${EN_CONTACTS}#/properties/nestedScope/properties/cross`,
+    reference: 'tidas_contacts_category.json#/$defs/Contact',
+    target: 'assets/tidas/schemas_zh/tidas_contacts_category.json',
+  };
+  const warning = result.diagnostics.warnings.find((item) => item.code === 'identity/reference-closure/cross-language');
+  assert.ok(warning, `expected nested-scope cross-language warning, got ${JSON.stringify(result.diagnostics.warnings.map((item) => item.code))}`);
+  assert.equal(warning.detail.count, 1);
+  assert.deepEqual(warning.detail.references, [expectedEntry]);
+});
+
+test('the cross-language arrangement is reported as a fact, not enforced', () => {
+  const result = verifyCandidate({ repoRoot: REPO_ROOT, stages: ['identity'] });
   assert.equal(result.diagnostics.ok, true);
   // The reviewed source keeps every reference inside its own language. That is
   // reported when it happens, and its absence is not a failure.
   const report = result.diagnostics.items.find((item) => item.code.includes('identity/reference-closure') && item.detail?.crossLanguageReferences !== undefined);
   assert.ok(report, 'the closure check must report the cross-language count');
   assert.equal(report.detail.crossLanguageReferences.length, 0, 'the reviewed source has no cross-language references');
-  void loadAssetSet;
+  assert.equal(
+    result.diagnostics.warnings.find((item) => item.code === 'identity/reference-closure/cross-language'),
+    undefined,
+    'no cross-language warning is emitted when zero references cross language sets',
+  );
 });
 
 test('an unresolvable cross-language reference still fails', async () => {
@@ -1826,7 +1895,7 @@ test('an escaping cross-language reference still fails', async () => {
 test('a non-schema cross-language target still fails', async () => {
   const root = await mutatedFixture((target) => {
     const document = readFixtureJson(target, EN_CONTACTS);
-    document.properties.marker = { $ref: 'tidas_data_types.json#/$defs/Languages/enum/0' };
+    document.properties.marker = { $ref: '../schemas_zh/tidas_data_types.json#/$defs/Languages/enum/0' };
     writeFixtureJson(target, EN_CONTACTS, document);
   });
   const result = await verifyInProcess(root, ['identity']);

@@ -50,9 +50,6 @@ function splitName(entryPath) {
   return { name, prefix };
 }
 
-/** Directories whose entries are never part of a published package. */
-const UNPACKED_DIRECTORIES = ['.git', 'node_modules', '.docpact'];
-
 function headerFor(entryPath, size) {
   const header = Buffer.alloc(BLOCK, 0);
   const { name, prefix } = splitName(entryPath);

@@ -27,8 +27,8 @@ checkPaths:
   - .github/workflows/**
   - docs/qualification.md
 lastReviewedAt: 2026-12-07
-lastReviewedCommit: 50b13d7a161eba4366bd203391b0bd8936d56ab7
-lastReviewedNote: "Spec #56 restored immutable v0.3.1 archive bytes, prepared patch candidate 0.3.2 with tagged-archive immutability checks, source-revision assertion enforcement, offline $ref closure, tar integrity, JSON escape-key scanning, and methodology/public-rule schema alignment."
+lastReviewedCommit: 635475b7d5e7c9015adca0e68dac34b50c74adb7
+lastReviewedNote: "Spec #58 added real cross-language $ref conformance tests and nested $id pointer-scope propagation, enforced pinned toolchain checks in publish-spec-release.yml, stopped check.mjs on spawn failure, added hermetic import and schema-lock script tests, deduplicated JSON/lock diffing, eliminated redundant schema-catalog traversal, and cleaned dead script code/test stubs; candidate 0.3.2 build/verification contracts and historical tagged archives remain unchanged."
 related:
   - AGENTS.md
   - .docpact/config.yaml

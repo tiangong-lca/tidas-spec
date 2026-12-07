@@ -687,8 +687,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "9c13f7676bdb6a6a725bab248653b2fb58b519a7304149123796848823b4d046",
-      "contentSha256": "9c13f7676bdb6a6a725bab248653b2fb58b519a7304149123796848823b4d046",
+      "sha256": "592fccfe284a6e2103cc5b7eab88575c417486a39e332779a4b0a5f1e701afb9",
+      "contentSha256": "592fccfe284a6e2103cc5b7eab88575c417486a39e332779a4b0a5f1e701afb9",
       "origin": "tidas-spec",
       "source": null
     },
@@ -1062,8 +1062,8 @@
     }
   ],
   "aggregates": {
-    "filesSha256": "52b0e6955696718fc68f2b242fe0f0f16c9e5a05df4c4a01fbeebcac7a4c13b1",
-    "filesContentSha256": "52b0e6955696718fc68f2b242fe0f0f16c9e5a05df4c4a01fbeebcac7a4c13b1"
+    "filesSha256": "b90b0e94c49ad133465468344231b554c54d0bb60d61fcf2733bff4f4959cc0e",
+    "filesContentSha256": "b90b0e94c49ad133465468344231b554c54d0bb60d61fcf2733bff4f4959cc0e"
   },
   "selfHash": {
     "note": "The manifest cannot contain its own digest. Its identity is the `files`/`aggregates` block above, bound externally by the archive digest record produced alongside the candidate archive; see docs/specification.md."

@@ -9,7 +9,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { canonicalJson, fail, normalizeLineEndings, sha256Hex } from './core.mjs';
+import { canonicalJson, diffJson, fail, normalizeLineEndings, sha256Hex } from './core.mjs';
 
 /**
  * Strip ONLY the keys the lock declares as localized. Nothing is normalized,
@@ -122,30 +122,5 @@ export function readSchemaLock(repoRoot, relativePath) {
  * difference. Explicit paths make a stale-lock failure actionable.
  */
 export function diffLocks(expected, actual, label = 'schema.lock.json') {
-  const differences = [];
-  const compare = (a, b, pointer) => {
-    if (Array.isArray(a) || Array.isArray(b)) {
-      if (!Array.isArray(a) || !Array.isArray(b)) {
-        differences.push(`${pointer}: expected ${describe(a)}, found ${describe(b)}`);
-        return;
-      }
-      if (a.length !== b.length) differences.push(`${pointer}: length ${a.length} != ${b.length}`);
-      for (let index = 0; index < Math.max(a.length, b.length); index += 1) compare(a[index], b[index], `${pointer}/${index}`);
-      return;
-    }
-    if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
-      for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
-        compare(a[key], b[key], `${pointer}/${key}`);
-      }
-      return;
-    }
-    if (a !== b) differences.push(`${pointer}: expected ${describe(a)}, found ${describe(b)}`);
-  };
-  compare(expected, actual, label);
-  return differences;
-}
-
-function describe(value) {
-  if (value === undefined) return 'nothing';
-  return JSON.stringify(value);
+  return diffJson(expected, actual, label);
 }

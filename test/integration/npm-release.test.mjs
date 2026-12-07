@@ -43,6 +43,8 @@ test('workflow verifies both channels before SDK notification', async () => {
   const workflow = YAML.parse(workflowSource);
   const steps = workflow.jobs.publish.steps;
   const names = steps.map((step) => step.name);
+  const toolchain = names.indexOf('Require the pinned toolchain');
+  const verifyCandidateStep = names.indexOf('Verify the candidate before any release write');
   const credentials = names.indexOf('Verify publication identity and SDK credential before any release write');
   const npm = names.indexOf('Publish or verify exact npm archive');
   const github = names.indexOf('Create or verify immutable GitHub release');
@@ -52,7 +54,9 @@ test('workflow verifies both channels before SDK notification', async () => {
   assert.equal(workflow.jobs.publish['runs-on'], 'ubuntu-24.04');
   assert.doesNotMatch(workflowSource, /NPM_TOKEN|NODE_AUTH_TOKEN|secrets\.NPM_TOKEN/u);
   assert.doesNotMatch(steps.find((step) => step.name === 'Set up Node.js').with['registry-url'] ?? '', /npmjs/u);
-  assert.ok(credentials > names.indexOf('Verify the candidate before any release write'));
+  assert.ok(toolchain > names.indexOf('Set up Node.js') && toolchain < verifyCandidateStep);
+  assert.match(steps[toolchain].run, /node scripts\/ci\/require-toolchain\.mjs/u);
+  assert.ok(credentials > verifyCandidateStep);
   assert.ok(credentials < npm && npm < github && github < sdk);
   assert.match(steps[credentials].run, /ACTIONS_ID_TOKEN_REQUEST_URL/u);
   assert.match(steps[credentials].run, /ACTIONS_ID_TOKEN_REQUEST_TOKEN/u);
