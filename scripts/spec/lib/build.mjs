@@ -12,7 +12,8 @@
 // one concrete archive digest. That record is disposable build output, not
 // governed source, and is therefore not committed.
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   ARCHIVE_BINDING_PATH,
@@ -133,23 +134,28 @@ export function buildArchiveBytes(repoRoot, { manifestText = null } = {}) {
  * archive is assembled in memory first, a build that fails after staging writes
  * still cannot leave a partially written archive in `release/`.
  */
-export function buildArchive(repoRoot, { stagingRoot = null, archivePath = null } = {}) {
-  const built = buildArchiveBytes(repoRoot);
+export function buildArchive(repoRoot, { stagingRoot = null, archivePath = null, built = null } = {}) {
+  const assembled = built ?? buildArchiveBytes(repoRoot);
   const staging = stagingRoot ?? path.join(repoRoot, BUILD_ROOT, 'staging');
-  const target = archivePath ?? path.join(repoRoot, RELEASE_ROOT, archiveFileName());
+  const canonicalTarget = path.join(repoRoot, RELEASE_ROOT, archiveFileName());
+  const target = archivePath ?? canonicalTarget;
+
+  if (path.resolve(target) === path.resolve(canonicalTarget)) {
+    assertTaggedArchiveImmutable(repoRoot, { version: SPEC_VERSION, expectedArchiveBytes: assembled.archive });
+  }
 
   rmSync(staging, { recursive: true, force: true });
   mkdirSync(staging, { recursive: true });
   mkdirSync(path.dirname(target), { recursive: true });
 
-  for (const entry of built.entries) {
+  for (const entry of assembled.entries) {
     const destination = path.join(staging, entry);
     mkdirSync(path.dirname(destination), { recursive: true });
     writeFileSync(destination, readFileSync(path.join(repoRoot, entry.slice('package/'.length))), { mode: 0o644 });
   }
 
-  writeFileSync(target, built.archive);
-  return { archivePath: target, archiveSha256: built.archiveSha256, entries: built.entries, staging, bytes: built.bytes };
+  writeFileSync(target, assembled.archive);
+  return { archivePath: target, archiveSha256: assembled.archiveSha256, entries: assembled.entries, staging, bytes: assembled.bytes };
 }
 
 /**
@@ -344,10 +350,26 @@ export function checkCandidate(repoRoot, { expectedSourceRevision = null } = {})
     }
   }
 
-  // The receipt is optional for checking. Its artifact digests are the one thing
-  // content cannot reproduce on its own, since they depend on the toolchain.
+  // Published/tagged release archives are immutable. Check both the current
+  // version (if already tagged) and any historical tagged archive in `release/`
+  // before reporting ordinary drift, because overwriting a tagged version must
+  // trigger a version bump rather than `node scripts/spec/build.mjs`.
+  checkTaggedArchives(repoRoot, { version: SPEC_VERSION, expectedArchiveBytes: expectedArchive.archive, actualArchiveBytes });
+
+  // The receipt is optional for checking unless the caller asserted an expected
+  // source revision. Its artifact digests are the one thing content cannot
+  // reproduce on its own, since they depend on the toolchain.
   if (receipt === null) {
-    notes.push('no candidate receipt present; artifact digests were recomputed rather than read back');
+    if (expectedSourceRevision !== null && expectedSourceRevision !== undefined) {
+      differences.push({
+        artifact: ARCHIVE_BINDING_PATH,
+        problem: 'missing candidate receipt for asserted source revision',
+        expected: expectedSourceRevision.commit ?? null,
+        actual: null,
+      });
+    } else {
+      notes.push('no candidate receipt present; artifact digests were recomputed rather than read back');
+    }
   } else {
     if (receipt.manifestSha256 !== undefined && receipt.manifestSha256 !== manifestSha256) {
       differences.push({ artifact: ARCHIVE_BINDING_PATH, problem: 'recorded manifest digest does not match the manifest this content produces', expected: manifestSha256, actual: receipt.manifestSha256 });
@@ -358,6 +380,33 @@ export function checkCandidate(repoRoot, { expectedSourceRevision = null } = {})
       const committedSha256 = sha256Hex(actualArchiveBytes);
       if (receipt.archiveSha256 !== committedSha256) {
         differences.push({ artifact: ARCHIVE_BINDING_PATH, problem: 'recorded archive digest does not match the committed archive', expected: committedSha256, actual: receipt.archiveSha256 });
+      }
+    }
+    if (expectedSourceRevision !== null && expectedSourceRevision !== undefined) {
+      const actualSource = receipt.sourceRevision ?? null;
+      if (expectedSourceRevision.qualification !== undefined && receipt.qualification !== expectedSourceRevision.qualification) {
+        differences.push({
+          artifact: ARCHIVE_BINDING_PATH,
+          problem: 'recorded qualification does not match expected qualification',
+          expected: expectedSourceRevision.qualification,
+          actual: receipt.qualification ?? null,
+        });
+      }
+      if ((expectedSourceRevision.commit ?? null) !== (actualSource?.commit ?? null)) {
+        differences.push({
+          artifact: ARCHIVE_BINDING_PATH,
+          problem: 'recorded source revision does not match expected commit',
+          expected: expectedSourceRevision.commit ?? null,
+          actual: actualSource?.commit ?? null,
+        });
+      }
+      if (expectedSourceRevision.treeState !== undefined && (actualSource?.treeState ?? null) !== expectedSourceRevision.treeState) {
+        differences.push({
+          artifact: ARCHIVE_BINDING_PATH,
+          problem: 'recorded treeState does not match expected treeState',
+          expected: expectedSourceRevision.treeState,
+          actual: actualSource?.treeState ?? null,
+        });
       }
     }
   }
@@ -533,11 +582,99 @@ export function readReceipt(repoRoot) {
   }
 }
 
+function isOwnGitRoot(repoRoot) {
+  const top = spawnSync('git', ['-C', repoRoot, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  if (top.error !== undefined || top.status !== 0) return false;
+  try {
+    return realpathSync(top.stdout.trim()) === realpathSync(repoRoot);
+  } catch {
+    return false;
+  }
+}
+
+function readGitTaggedArchive(repoRoot, version) {
+  const tag = `v${version}`;
+  const relative = `${RELEASE_ROOT}/${archiveFileName(version)}`;
+  const blob = spawnSync('git', ['-C', repoRoot, 'cat-file', 'blob', `${tag}:${relative}`], {
+    encoding: 'buffer',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (blob.error !== undefined || blob.status !== 0) return null;
+  return { tag, version, relative, bytes: blob.stdout };
+}
+
+/**
+ * Uncompressed tar payload equality: gzip framing depends on host zlib, while
+ * the ustar payload is byte-identical across all platforms for identical files.
+ */
+function sameArchiveTarPayload(a, b) {
+  try {
+    return gunzipSync(a).equals(gunzipSync(b));
+  } catch {
+    return false;
+  }
+}
+
+export function assertTaggedArchiveImmutable(repoRoot, { version = SPEC_VERSION, expectedArchiveBytes } = {}) {
+  if (!isOwnGitRoot(repoRoot)) return;
+  const tagged = readGitTaggedArchive(repoRoot, version);
+  if (tagged === null) return;
+  if (!sameArchiveTarPayload(tagged.bytes, expectedArchiveBytes)) {
+    fail(
+      'TAGGED_VERSION_IMMUTABLE',
+      `${tagged.relative} is already tagged at ${tagged.tag} (${sha256Hex(tagged.bytes)}); published/tagged versions are immutable — restore ${tagged.relative} from ${tagged.tag} and bump the version instead of overwriting it`,
+      { tag: tagged.tag, archive: tagged.relative, taggedSha256: sha256Hex(tagged.bytes), candidateSha256: sha256Hex(expectedArchiveBytes) },
+    );
+  }
+}
+
+function checkTaggedArchives(repoRoot, { version, expectedArchiveBytes, actualArchiveBytes }) {
+  if (!isOwnGitRoot(repoRoot)) return;
+  const listed = spawnSync('git', ['-C', repoRoot, 'tag', '-l', 'v*'], { encoding: 'utf8' });
+  if (listed.error !== undefined || listed.status !== 0) return;
+  const tags = listed.stdout.split('\n').map((line) => line.trim()).filter((line) => /^v\d+\.\d+\.\d+/.test(line));
+  for (const tag of tags) {
+    const tagVersion = tag.slice(1);
+    const tagged = readGitTaggedArchive(repoRoot, tagVersion);
+    if (tagged === null) continue;
+    if (tagVersion === version) {
+      if (!sameArchiveTarPayload(tagged.bytes, expectedArchiveBytes)) {
+        fail(
+          'TAGGED_VERSION_IMMUTABLE',
+          `current content for version ${version} differs from git tag ${tag} (${tagged.relative}, ${sha256Hex(tagged.bytes)}); restore ${tagged.relative} from ${tag} and bump the version instead of overwriting it`,
+          { tag, archive: tagged.relative, taggedSha256: sha256Hex(tagged.bytes), candidateSha256: sha256Hex(expectedArchiveBytes) },
+        );
+      }
+      if (actualArchiveBytes !== null && !sameArchiveTarPayload(tagged.bytes, actualArchiveBytes)) {
+        fail(
+          'TAGGED_VERSION_IMMUTABLE',
+          `committed ${tagged.relative} (${sha256Hex(actualArchiveBytes)}) differs from git tag ${tag} (${sha256Hex(tagged.bytes)}); restore ${tagged.relative} from ${tag}`,
+          { tag, archive: tagged.relative, taggedSha256: sha256Hex(tagged.bytes), actualSha256: sha256Hex(actualArchiveBytes) },
+        );
+      }
+      continue;
+    }
+    const diskPath = path.join(repoRoot, tagged.relative);
+    if (!existsSync(diskPath)) continue;
+    const diskBytes = readFileSync(diskPath);
+    if (!diskBytes.equals(tagged.bytes)) {
+      fail(
+        'TAGGED_VERSION_IMMUTABLE',
+        `historical archive ${tagged.relative} (${sha256Hex(diskBytes)}) differs from git tag ${tag} (${sha256Hex(tagged.bytes)}); restore it from ${tag}`,
+        { tag, archive: tagged.relative, taggedSha256: sha256Hex(tagged.bytes), actualSha256: sha256Hex(diskBytes) },
+      );
+    }
+  }
+}
+
 export function buildCandidate(repoRoot, { sourceRevision = null, logger = () => {} } = {}) {
   logger('build: manifest');
-  const { manifest, sha256: manifestSha256 } = writeManifest(repoRoot);
+  const { manifest, serialized, sha256: manifestSha256 } = writeManifest(repoRoot, { dryRun: true });
+  const assembled = buildArchiveBytes(repoRoot, { manifestText: serialized });
+  assertTaggedArchiveImmutable(repoRoot, { version: SPEC_VERSION, expectedArchiveBytes: assembled.archive });
+  writeFileSync(path.join(repoRoot, MANIFEST_PATH), serialized);
   logger('build: archive');
-  const archive = buildArchive(repoRoot);
+  const archive = buildArchive(repoRoot, { built: assembled });
   logger('build: candidate receipt');
   const receipt = writeCandidateReceipt(repoRoot, {
     manifest,

@@ -1,24 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const methodology = YAML.parse(readFileSync(path.join(root, 'assets/tidas/methodologies/tidas_processes.yaml'), 'utf8'));
+const flowMethodology = YAML.parse(readFileSync(path.join(root, 'assets/tidas/methodologies/tidas_flows.yaml'), 'utf8'));
+const publicRules = JSON.parse(readFileSync(path.join(root, 'assets/tidas/rules/public-rules.v1.json'), 'utf8'));
+
+function collectAllRuleLocations(document) {
+  const found = [];
+  const walk = (value, location = []) => {
+    if (value === null || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value)) {
+      if (key === '<rules>') found.push({ location, rules: child });
+      else walk(child, [...location, key]);
+    }
+  };
+  walk(document);
+  return found;
+}
+
 const entries = [];
-function collect(value, location = []) {
-  if (value === null || typeof value !== 'object') return;
-  for (const [key, child] of Object.entries(value)) {
-    if (key === '<rules>') {
-      for (const rule of child) {
-        if (rule.id?.startsWith('ef.') || rule.id?.startsWith('writing.')) entries.push({ location, rule });
-      }
-    } else collect(child, [...location, key]);
+for (const { location, rules } of collectAllRuleLocations(methodology)) {
+  for (const rule of rules) {
+    if (rule.id?.startsWith('ef.') || rule.id?.startsWith('writing.')) entries.push({ location, rule });
   }
 }
-collect(methodology);
 const efEntries = entries.filter(({ rule }) => rule.id.startsWith('ef.'));
 const writingEntries = entries.filter(({ rule }) => rule.id.startsWith('writing.'));
 
@@ -123,24 +133,100 @@ function* expand(node, file, seen = new Set()) {
   }
 }
 
-test('source-bound field guidance maps to real Process properties in both schema variants', () => {
-  for (const language of ['schemas', 'schemas_zh']) {
-    const file = path.join(root, 'assets/tidas', language, 'tidas_processes.json');
-    for (const { location, rule } of entries) {
-      if (location[0] === 'global_rules') continue;
-      let candidates = [{ node: readSchema(file), file }];
-      for (const name of location) {
-        const next = [];
-        for (const candidate of candidates) {
-          for (const variant of expand(candidate.node, candidate.file)) {
-            if (variant.node.properties?.[name]) {
-              next.push({ node: variant.node.properties[name], file: variant.file });
-            }
-          }
+function assertSchemaPathExists(schemaFile, segments, label) {
+  let candidates = [{ node: readSchema(schemaFile), file: schemaFile }];
+  for (const name of segments) {
+    const next = [];
+    for (const candidate of candidates) {
+      for (const variant of expand(candidate.node, candidate.file)) {
+        if (variant.node.properties?.[name]) {
+          next.push({ node: variant.node.properties[name], file: variant.file });
         }
-        assert.ok(next.length, `${language}: ${rule.id} has no schema property ${location.join('.')} at ${name}`);
-        candidates = next;
       }
+    }
+    assert.ok(next.length, `${label} has no schema property ${segments.join('.')} at ${name}`);
+    candidates = next;
+  }
+}
+
+test('all Process and Flow methodology <rules> nodes map to real properties in both schema variants', () => {
+  const targets = [
+    ['tidas_processes.yaml', methodology, 'tidas_processes.json'],
+    ['tidas_flows.yaml', flowMethodology, 'tidas_flows.json'],
+  ];
+  for (const language of ['schemas', 'schemas_zh']) {
+    for (const [yamlName, document, schemaName] of targets) {
+      const file = path.join(root, 'assets/tidas', language, schemaName);
+      for (const { location } of collectAllRuleLocations(document)) {
+        if (location[0] === 'global_rules') continue;
+        assertSchemaPathExists(file, location, `${language}/${yamlName}`);
+      }
+    }
+  }
+});
+
+test('all public-rules.v1.json locations map to real properties in both schema variants', () => {
+  for (const language of ['schemas', 'schemas_zh']) {
+    for (const rule of publicRules.rules) {
+      const schemaName = rule.dataset_type === 'flow' ? 'tidas_flows.json' : 'tidas_processes.json';
+      const file = path.join(root, 'assets/tidas', language, schemaName);
+      for (const location of rule.locations) {
+        const segments = location.split('.').map((segment) => segment.replace(/\[\*\]$/, ''));
+        assertSchemaPathExists(file, segments, `${language}/${rule.id}`);
+      }
+    }
+  }
+});
+
+test('methodology enums, version rules, Year examples, and referenced JSON filenames match shipped schemas', () => {
+  const processSchema = readSchema(path.join(root, 'assets/tidas/schemas/tidas_processes.json'));
+  const flowSchema = readSchema(path.join(root, 'assets/tidas/schemas/tidas_flows.json'));
+  const dataTypes = readSchema(path.join(root, 'assets/tidas/schemas/tidas_data_types.json'));
+
+  // Process common:referenceYear examples must be 4-digit integers matching Year.
+  const refYearRule = methodology.processDataSet.processInformation.time['common:referenceYear']['<rules>'][0];
+  assert.ok(refYearRule.examples.valid.length > 0);
+  for (const year of refYearRule.examples.valid) {
+    assert.equal(Number.isInteger(year), true, `referenceYear example ${JSON.stringify(year)} must be an integer`);
+    assert.ok(year >= dataTypes.$defs.Year.minimum && year <= dataTypes.$defs.Year.maximum);
+  }
+
+  // Process review common:scope valid_scopes must match ProcessReview schema enum exactly.
+  const reviewScopeEnum = processSchema.$defs.ProcessReview.properties['common:scope'].anyOf[0].properties['@name'].enum;
+  const reviewScopeRule = methodology.processDataSet.modellingAndValidation.validation.review['common:scope']['<rules>'][0];
+  assert.deepEqual([...reviewScopeRule.valid_scopes].sort(), [...reviewScopeEnum].sort());
+
+  // Process common:permanentDataSetURI is required by the Process schema.
+  const pubOwnership = processSchema.properties.processDataSet.properties.administrativeInformation.properties.publicationAndOwnership;
+  assert.ok(pubOwnership.required.includes('common:permanentDataSetURI'));
+  const uriRule = methodology.processDataSet.administrativeInformation.publicationAndOwnership['common:permanentDataSetURI']['<rules>'][0];
+  assert.doesNotMatch(uriRule.requirement, /^Optional/i);
+
+  // Flow typeOfDataSet enum must match both tidas_flows.yaml and public-rules.v1.json (including Other flow).
+  const flowTypeEnum = flowSchema.properties.flowDataSet.properties.modellingAndValidation.properties.LCIMethod.properties.typeOfDataSet.enum;
+  const flowTypeRule = flowMethodology.flowDataSet.modellingAndValidation.LCIMethod.typeOfDataSet['<rules>'][0];
+  assert.deepEqual([...flowTypeRule.valid_values].sort(), [...flowTypeEnum].sort());
+  const publicFlowTypeRule = publicRules.rules.find((rule) => rule.id === 'tidas.flow.type.required');
+  for (const flowType of flowTypeEnum) {
+    assert.ok(publicFlowTypeRule.statement.includes(flowType), `tidas.flow.type.required must include ${flowType}`);
+  }
+
+  // Flow common:dataSetVersion must agree with tidas_data_types.json#/$defs/Version (NN.NN and NN.NN.NNN).
+  const versionPattern = new RegExp(dataTypes.$defs.Version.pattern);
+  const flowVersionRules = flowMethodology.flowDataSet.administrativeInformation.publicationAndOwnership['common:dataSetVersion']['<rules>'];
+  for (const rule of flowVersionRules) {
+    assert.equal(rule.format, 'NN.NN or NN.NN.NNN');
+    assert.ok(rule.examples.includes('01.00'), `${rule.language}: must include two-group version example`);
+    for (const example of rule.examples) {
+      assert.equal(versionPattern.test(example), true, `${rule.language}: example ${example} must match Version schema`);
+    }
+  }
+
+  // Every schema JSON filename referenced in methodology YAMLs must exist in assets/tidas/schemas/.
+  for (const relative of ['assets/tidas/methodologies/tidas_flows.yaml', 'assets/tidas/methodologies/tidas_processes.yaml']) {
+    const raw = readFileSync(path.join(root, relative), 'utf8');
+    for (const match of new Set(raw.match(/[A-Za-z0-9_.-]+\.json/g) ?? [])) {
+      assert.equal(existsSync(path.join(root, 'assets/tidas/schemas', match)), true, `${relative} references missing schema file ${match}`);
     }
   }
 });

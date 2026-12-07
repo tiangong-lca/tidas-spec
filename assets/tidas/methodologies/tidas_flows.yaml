@@ -298,7 +298,7 @@ flowDataSet:
               guidance: |
                 Classify product or waste flows using the CPC product flow hierarchy.
                 - Supply sequential levels (0–4) as applicable.
-                - Ensure `@classId` references controlled entries in `product_flow_category_index.json`.
+                - Ensure `@classId` references controlled entries in `tidas_flows_product_category.json`.
               content_requirements:
                 - "Match each textual label to its official class identifier."
                 - "Do not skip intermediate levels when deeper levels are provided."
@@ -318,7 +318,7 @@ flowDataSet:
             - language: "zh"
               guidance: |
                 按照 CPC 产品/废物流分类层级填写，最多支持0–4级。
-                - `@classId` 必须引用 `product_flow_category_index.json` 中的受控条目。
+                - `@classId` 必须引用 `tidas_flows_product_category.json` 中的受控条目。
                 - 如填写更深层级，不得跳过中间层级。
               content_requirements:
                 - "确保标签文字与官方分类名称一致。"
@@ -414,16 +414,18 @@ flowDataSet:
         <rules>:
           - language: "all"
             definition: |
-              Mandatory ILCD field indicating whether the flow is an "Elementary flow", "Product flow", or "Waste flow".
+              Mandatory ILCD field indicating whether the flow is an "Elementary flow", "Product flow", "Waste flow", or "Other flow".
             valid_values:
               - "Elementary flow"
               - "Product flow"
               - "Waste flow"
+              - "Other flow"
             content_requirements:
               - "Select exactly one value from the allowed list; do not customise."
               - "Elementary flow: substances exchanged with the environment without human transformation."
               - "Product flow: goods or services entering/exiting the technosphere as products."
               - "Waste flow: outputs destined for treatment or disposal services."
+              - "Other flow: flows that do not fit the elementary, product, or waste flow categories."
               - "Ensure consistency with `classificationInformation` and the chosen reference flow property (e.g., emissions require elementary flow)."
             validation:
               - "Enforce completion before publication."
@@ -432,10 +434,11 @@ flowDataSet:
               - "\"Elementary flow\""
               - "\"Product flow\""
               - "\"Waste flow\""
+              - "\"Other flow\""
 
     complianceDeclarations:
       compliance:
-        referenceToComplianceSystem:
+        common:referenceToComplianceSystem:
           <rules>:
             - language: "all"
               definition: |
@@ -449,7 +452,7 @@ flowDataSet:
                 - "Validate UUID format and, when provided, the resolvability of the URI."
                 - "Warn when the referenced scheme is obsolete or not approved for the dataset type."
               examples:
-                - "referenceToComplianceSystem → UUID of ILCD Entry-Level compliance"
+                - "common:referenceToComplianceSystem → UUID of ILCD Entry-Level compliance"
                 - "Corporate QA scheme reference with documented version"
 
         common:approvalOfOverallCompliance:
@@ -532,30 +535,34 @@ flowDataSet:
         <rules>:
           - language: "en"
             definition: |
-              Version number of the dataset.
+              Version number of the dataset, using two fixed-width numeric groups and an optional three-digit development component (NN.NN or NN.NN.NNN), as allowed by the TIDAS Version schema.
+            format: "NN.NN or NN.NN.NNN"
             content_requirements:
-              - "Follow semantic-style numbering (e.g., 01.00.000)"
+              - "Use leading zeros to keep fixed-width groups (e.g., 01.00 or 01.00.000)."
               - "Increment the version whenever content changes; document major vs. minor revisions."
               - "Synchronise version entries with repository tags or release notes."
             validation:
-              - "Enforce the numeric pattern with three groups separated by dots."
+              - "Enforce the numeric pattern with two two-digit groups and an optional three-digit third group (`NN.NN` or `NN.NN.NNN`)."
               - "Verify that the version increases monotonically compared to preceding datasets."
             examples:
+              - "01.00"
               - "01.00.000"
               - "01.01.000"
               - "02.00.000"
 
           - language: "zh"
             definition: |
-              数据集版本号。
+              数据集版本号，采用两位定宽数字组及可选的三位开发位（NN.NN 或 NN.NN.NNN），与 TIDAS Version Schema 一致。
+            format: "NN.NN or NN.NN.NNN"
             content_requirements:
-              - "遵循三段式数字格式（例如 01.00.000）"
+              - "采用前导零定宽数字格式（例如 01.00 或 01.00.000）。"
               - "每次内容调整均需递增版本号，并区分主次版本。"
               - "与代码仓库标签或发布说明保持一致。"
             validation:
-              - "校验格式是否符合三段数字模式。"
+              - "校验格式是否符合两段式或可选三段式数字模式（`NN.NN` 或 `NN.NN.NNN`）。"
               - "确认相较于上一版本递增。"
             examples:
+              - "01.00"
               - "01.00.000"
               - "01.01.000"
               - "02.00.000"

@@ -47,11 +47,11 @@
       "id": "tidas.flow.type.required",
       "dataset_type": "flow",
       "normative_level": "requirement",
-      "statement": "A flow declares exactly one allowed dataset type: Elementary flow, Product flow, or Waste flow.",
+      "statement": "A flow declares exactly one allowed dataset type: Elementary flow, Product flow, Waste flow, or Other flow.",
       "locations": ["flowDataSet.modellingAndValidation.LCIMethod.typeOfDataSet"],
       "applicability": { "scope": "Every flow dataset." },
       "source_refs": [{ "asset": "tidas_flows.yaml", "path": "flowDataSet.modellingAndValidation.LCIMethod.typeOfDataSet.<rules>" }],
-      "cases": { "positive": ["typeOfDataSet is Product flow and its classification and reference property are consistent with that choice."], "negative": ["typeOfDataSet is absent, custom text, or inconsistent with an elementary-flow categorization."] }
+      "cases": { "positive": ["typeOfDataSet is Product flow or Other flow and its classification and reference property are consistent with that choice."], "negative": ["typeOfDataSet is absent, custom text, or inconsistent with an elementary-flow categorization."] }
     },
     {
       "id": "tidas.process.exchange.amount.required",

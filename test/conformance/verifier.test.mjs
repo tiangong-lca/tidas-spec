@@ -1070,6 +1070,19 @@ test('rejects an archive that is not a readable tar.gz', async () => {
   assertAnyCode(result.diagnostics, ['ARCHIVE_READ', 'ARCHIVE_EXTRACT'], 'expected an unreadable-archive failure');
 });
 
+test('rejects an archive containing duplicate entry paths (shadowing)', async () => {
+  const { root, built } = await archiveFixture();
+  const { gunzipSync, gzipSync } = await import('node:zlib');
+  const { createDeterministicTarGz } = await import('../../scripts/spec/lib/tar.mjs');
+  const originalTar = gunzipSync(readFileSync(built.archivePath));
+  const spoofedTar = gunzipSync(createDeterministicTarGz([{ entry: 'package/README.md', content: Buffer.from('spoofed\n') }]));
+  // Prepend a spoofed README.md before the genuine archive entries.
+  const shadowedArchive = gzipSync(Buffer.concat([spoofedTar.subarray(0, spoofedTar.length - 1024), originalTar]), { level: 9 });
+  writeFileSync(built.archivePath, shadowedArchive);
+  const result = await verifyInProcess(root, ['archive'], { archivePath: built.archivePath });
+  expectFailure(result.diagnostics, 'TAR_DUPLICATE', assert);
+});
+
 test('rejects an archive whose inner package disagrees with the manifest', async () => {
   // The archive must be self-consistent after unpacking: a package.json with a
   // different version inside the archive is a package-identity conflict.
@@ -1494,6 +1507,27 @@ test('accepts a locally resolvable nested $id and resolves references through it
   const result = await verifyInProcess(root, ['identity']);
   const referenceFailures = result.diagnostics.errors.filter((item) => item.code.includes('reference-closure'));
   assert.deepEqual(referenceFailures, [], `a locally resolvable nested resource must resolve: ${JSON.stringify(referenceFailures)}`);
+});
+
+test('rejects duplicate anchors declared inside a nested or custom $id scope', async () => {
+  const root = await mutatedFixture((target) => {
+    for (const relative of [EN_CONTACTS, ZH_CONTACTS]) {
+      const document = readFixtureJson(target, relative);
+      document.definitions = {
+        ...(document.definitions ?? {}),
+        Scoped: {
+          $id: 'scoped-anchors.json',
+          properties: {
+            first: { $id: '#dup-anchor', type: 'string' },
+            second: { $id: '#dup-anchor', type: 'string' },
+          },
+        },
+      };
+      writeFixtureJson(target, relative, document);
+    }
+  });
+  const result = await verifyInProcess(root, ['identity']);
+  expectFailure(result.diagnostics, 'REF_ANCHOR_DUPLICATE', assert);
 });
 
 // ---------------------------------------------------------------------------

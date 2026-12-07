@@ -533,19 +533,31 @@ processDataSet:
                 related datasets.
 
     time:
-      referenceYear:
+      common:referenceYear:
         <rules>:
           - language: "all"
-            format: "YYYY (4-digit year)"
+            format: "YYYY (4-digit integer year, 1000-9999)"
             requirements:
-              - "Must be 4-digit format"
+              - "Must be a 4-digit integer (1000-9999) matching tidas_data_types.json#/$defs/Year"
               - "Should represent the year of data validity"
               - "For future scenarios, clearly indicate in comments"
             examples:
-              valid: [ "2023", "2020", "2025" ]
-              invalid: [ "23", "2020-2021", "2020s" ]
+              valid: [ 2023, 2020, 2025 ]
+              invalid: [ "2023", 23, "2020-2021", "2020s" ]
+          - language: all
+            id: ef.reference-year
+            normative_level: shall
+            applicability: EF-compliant process datasets other than non-primary supporting sub-datasets.
+            source_refs:
+              - source: ef-data-guide-2.0
+                section: 5.2.4
+            requirement: State the validity start year, or the environmentally representative year for mixed-year data,
+              with the validity period and justification.
+            content_requirements:
+              - Do not advance the reference year merely because the EF reference package changed or an update
+                left the LCI content unchanged.
 
-      timeRepresentativenessDescription:
+      common:timeRepresentativenessDescription:
         <rules>:
           - language: "en"
             content_guide:
@@ -567,24 +579,10 @@ processDataSet:
               - |
                 数据代表2023年平均技术水平。技术成熟，预计2030年前变化较小。
                 年效率可能提升0.5%。
-      common:referenceYear:
-        <rules>:
-          - language: all
-            id: ef.reference-year
-            normative_level: shall
-            applicability: EF-compliant process datasets other than non-primary supporting sub-datasets.
-            source_refs:
-              - source: ef-data-guide-2.0
-                section: 5.2.4
-            requirement: State the validity start year, or the environmentally representative year for mixed-year data,
-              with the validity period and justification.
-            content_requirements:
-              - Do not advance the reference year merely because the EF reference package changed or an update
-                left the LCI content unchanged.
 
     geography:
       locationOfOperationSupplyOrProduction:
-        location:
+        "@location":
           <rules>:
             - language: "all"
               naming_convention: "ISO 3166-1 alpha-2 codes"
@@ -606,6 +604,18 @@ processDataSet:
                 - "CN"
                 - "GLO"
                 - "CN-GD"
+            - language: all
+              id: ef.geography
+              normative_level: shall
+              applicability: EF-compliant process datasets other than non-primary supporting sub-datasets.
+              source_refs:
+                - source: ef-data-guide-2.0
+                  section: 5.2.3
+              requirement: Use the Guide designation EU+EFTA+UK for its complete-European coverage and the two-letter ISO
+                country code for individual countries.
+              content_requirements:
+                - The Guide also identifies PT-MA, ES-CA, BQ-SE and BQ-SB. Verify representability in the
+                  target location vocabulary; do not silently substitute a different geography.
 
         descriptionOfRestrictions:
           <rules>:
@@ -627,20 +637,6 @@ processDataSet:
               examples:
                 - |
                   适用于温带气候区。需要水路用于冷却。电网连接假定欧洲标准电压。
-        "@location":
-          <rules>:
-            - language: all
-              id: ef.geography
-              normative_level: shall
-              applicability: EF-compliant process datasets other than non-primary supporting sub-datasets.
-              source_refs:
-                - source: ef-data-guide-2.0
-                  section: 5.2.3
-              requirement: Use the Guide designation EU+EFTA+UK for its complete-European coverage and the two-letter ISO
-                country code for individual countries.
-              content_requirements:
-                - The Guide also identifies PT-MA, ES-CA, BQ-SE and BQ-SB. Verify representability in the
-                  target location vocabulary; do not silently substitute a different geography.
 
     technology:
       technologyDescriptionAndIncludedProcesses:
@@ -1122,7 +1118,7 @@ processDataSet:
 
     validation:
       review:
-        scope:
+        common:scope:
           <rules>:
             - language: "all"
               valid_scopes:
@@ -1131,9 +1127,10 @@ processDataSet:
                 - "Unit process(es), black box"
                 - "LCI results or Partly terminated system"
                 - "LCIA results"
+                - "Documentation"
                 - "Life cycle inventory methods"
+                - "LCIA results calculation"
                 - "Goal and scope definition"
-                - "LCIA methods"
               requirement: "At least one review recommended for published datasets"
         common:dataQualityIndicators:
           <rules>:
@@ -1319,11 +1316,11 @@ processDataSet:
                 - 01.02 is valid under the general TIDAS Version schema but does not satisfy this EF
                   convention.
 
-      permanentDataSetURI:
+      common:permanentDataSetURI:
         <rules>:
           - language: "all"
-            requirement: "Optional but recommended for published datasets"
-            format: "Resolvable URI"
+            requirement: "Required by the Process schema; must be a valid unique URI identifying the dataset"
+            format: "URI"
             examples:
               - "https://example.org/ilcd/processes/550e8400-e29b-41d4"
               - "https://data.ecoinvent.org/process/abc-123-def"

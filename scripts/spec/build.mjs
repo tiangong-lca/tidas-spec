@@ -60,7 +60,7 @@ function main(argv) {
     // routine rebuild cannot silently downgrade a qualified candidate to a draft.
     const sourceRevision = options.qualify ? resolveSourceRevision(repoRoot, loadAssetSet(repoRoot), { qualify: true }) : null;
     if (options.check) {
-      const summary = checkCandidate(repoRoot, { sourceRevision });
+      const summary = checkCandidate(repoRoot, { expectedSourceRevision: sourceRevision });
       const report = {
         mode: 'check',
         manifestSha256: summary.manifestSha256,

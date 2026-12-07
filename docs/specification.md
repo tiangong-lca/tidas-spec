@@ -6,9 +6,10 @@ reference are in [`../README.md`](../README.md).
 
 ## Version
 
-Version `0.3.0` of `@tiangong-lca/tidas-spec` is formally published. This
-checkout prepares an unpublished `0.3.1` candidate; consumers continue to
-bind exact reviewed archives and must not infer publication from a version bump.
+Version `0.3.0` of `@tiangong-lca/tidas-spec` is formally published, and `v0.3.1`
+is retained as an immutable tagged release archive. This checkout prepares an
+unpublished `0.3.2` candidate; consumers continue to bind exact reviewed archives
+and must not infer publication from a version bump.
 
 ## Files
 
@@ -25,7 +26,7 @@ bind exact reviewed archives and must not infer publication from a version bump.
 | `reviewed-baseline.json` | Independent review anchor: the digests of the reviewed source inventory and of the reviewed shipped bytes. |
 | `package.json` | Publication metadata, stored in the canonical form both channels ship; see [Package.json identity](#packagejson-identity). |
 | `spec-manifest.json` | Generated release manifest binding the version to every shipped file except itself. A pure function of the shipped content; it carries no source-revision claim. |
-| `release/tiangong-lca-tidas-spec-0.3.1.tgz` | Generated canonical candidate archive. Committed: it is a reviewable future release artifact, not a replacement for published 0.3.0. |
+| `release/tiangong-lca-tidas-spec-0.3.2.tgz` | Generated canonical candidate archive. Committed: it is a reviewable future release artifact, not a replacement for published 0.3.0 or tagged v0.3.1. |
 | `build/candidate-archive-binding.json` | Generated **candidate receipt**: the reviewed source revision and the artifact digests, outside every artifact it describes. Disposable; not committed, and not required to verify an archive's content. |
 | `scripts/spec/**` | Build and verification implementation. |
 | `scripts/import-tidas-spec-source.mjs` | The only script that reads a source checkout, and only at import time. |

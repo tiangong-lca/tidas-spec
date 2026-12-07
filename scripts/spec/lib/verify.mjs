@@ -69,10 +69,17 @@ export function verifyCandidate(options) {
   for (const stage of stages) {
     logger(`stage: ${stage}`);
     if (stage === 'identity') verifyIdentity(repoRoot, diagnostics, state);
-    else if (stage === 'manifest') verifyManifest(repoRoot, diagnostics, state, { expectedSourceRevision });
+    else if (stage === 'manifest') verifyManifest(repoRoot, diagnostics, state);
     else if (stage === 'package') verifyPackage(repoRoot, diagnostics, state);
     else if (stage === 'archive') verifyArchive(repoRoot, diagnostics, state, { archivePath, tempParent, logger, expectedSourceRevision });
     else fail('STAGE_UNKNOWN', `unknown verification stage \`${stage}\``);
+  }
+
+  // An asserted source revision must always be checked against the candidate
+  // receipt, even when the caller omitted the `archive` stage (e.g. verifying
+  // an unpacked package directory with `--expect-source-commit`).
+  if (expectedSourceRevision !== null && expectedSourceRevision !== undefined && !stages.includes('archive')) {
+    run(diagnostics, 'source-revision/binding', () => checkReceiptBinding(repoRoot, diagnostics, state, { archivePath: null, expectedSourceRevision }));
   }
 
   return { diagnostics, state };
@@ -840,7 +847,7 @@ function checkReviewedBaseline(repoRoot, importManifest, assetSet) {
   return { commit: baseline.source.commit, sourceFilesSha256: sourceDigest, packageFilesSha256: packageDigest };
 }
 
-function verifyManifest(repoRoot, diagnostics, state, { expectedSourceRevision = null } = {}) {
+function verifyManifest(repoRoot, diagnostics, state) {
   const assetSet = state.assetSet ?? run(diagnostics, 'manifest/assets', () => loadAssetSet(repoRoot));
   const importManifest = state.importManifest ?? run(diagnostics, 'manifest/import-manifest', () => readImportManifest(repoRoot, IMPORT_MANIFEST_PATH));
   if (assetSet === undefined || importManifest === undefined) return;
@@ -1204,161 +1211,164 @@ function verifyArchive(repoRoot, diagnostics, state, { archivePath, tempParent, 
       return { files: present.size };
     });
 
-    run(diagnostics, 'archive/binding', () => {
-      const bindingPath = path.join(repoRoot, ARCHIVE_BINDING_PATH);
-      if (!existsSync(bindingPath)) {
-        // The receipt is disposable build output. On a fresh checkout it is
-        // legitimately absent, and the archive's own integrity is already fully
-        // established by the layout, file-set, internal-manifest and
-        // self-verification checks above. What the receipt adds is the source
-        // revision and the toolchain-dependent artifact digests, so its absence
-        // is a note — unless a revision was explicitly asserted, in which case
-        // there is nothing to check the assertion against.
-        if (expectedSourceRevision !== null && expectedSourceRevision !== undefined) {
-          fail('ARCHIVE_BINDING_MISSING', `${ARCHIVE_BINDING_PATH}: a source revision was asserted but no receipt is present to record it`);
-        }
-        diagnostics.warn(
-          'archive/binding/absent',
-          `${ARCHIVE_BINDING_PATH}: no candidate receipt is present, so the reviewed source revision and the recorded artifact digests could not be checked; the archive itself verified on its content`,
-        );
-        return { receipt: null };
-      }
-      let binding;
-      try {
-        binding = JSON.parse(readFileSync(bindingPath, 'utf8'));
-      } catch (error) {
-        return fail('ARCHIVE_BINDING_PARSE', `${ARCHIVE_BINDING_PATH}: malformed JSON: ${error.message}`);
-      }
-      const actualArchiveSha = sha256Hex(readFileSync(target));
-      const recordedRuntime = binding.buildRuntime ?? null;
-      if (recordedRuntime !== null && recordedRuntime.node !== process.version) {
-        diagnostics.warn(
-          'archive/binding/runtime-mismatch',
-          `${ARCHIVE_BINDING_PATH}: recorded by node ${recordedRuntime.node} (zlib ${recordedRuntime.zlib}), verifying under node ${process.version} (zlib ${process.versions.zlib}); the uncompressed tar is runtime-independent but the gzip framing is not, so byte equality is guaranteed within one pinned toolchain`,
-          { recorded: recordedRuntime, current: { node: process.version, zlib: process.versions.zlib } },
-        );
-      }
-      // Shape first: every declared field must be present and of the right type,
-      // so a missing field fails as a missing field rather than as a mismatch
-      // against `undefined`.
-      const REQUIRED_RECEIPT_FIELDS = [
-        ['receiptVersion', 'number'],
-        ['package', 'string'],
-        ['version', 'string'],
-        ['archiveFile', 'string'],
-        ['archiveSha256', 'string'],
-        ['manifestSha256', 'string'],
-        ['assetFilesSha256', 'string'],
-        ['assetFilesContentSha256', 'string'],
-        ['assetFileCount', 'number'],
-        ['importedAssetFileCount', 'number'],
-        ['packagedFileCount', 'number'],
-        ['qualification', 'string'],
-        ['qualificationBasis', 'string'],
-        ['buildRuntime', 'object'],
-      ];
-      const missing = REQUIRED_RECEIPT_FIELDS
-        .filter(([field, type]) => typeof binding[field] !== type)
-        .map(([field, type]) => `${field} (expected ${type}, found ${binding[field] === undefined ? 'nothing' : typeof binding[field]})`);
-      if (missing.length > 0) {
-        fail('ARCHIVE_BINDING_SHAPE', `${ARCHIVE_BINDING_PATH}: malformed or incomplete receipt: ${missing.join('; ')}`);
-      }
-
-      if (binding.package !== PACKAGE_NAME) fail('ARCHIVE_BINDING_IDENTITY', `${ARCHIVE_BINDING_PATH}: package ${JSON.stringify(binding.package)} != ${PACKAGE_NAME}`);
-      if (binding.version !== SPEC_VERSION) fail('ARCHIVE_BINDING_IDENTITY', `${ARCHIVE_BINDING_PATH}: version ${JSON.stringify(binding.version)} != ${SPEC_VERSION}`);
-      if (binding.archiveFile !== path.basename(target)) fail('ARCHIVE_BINDING_IDENTITY', `${ARCHIVE_BINDING_PATH}: archiveFile ${JSON.stringify(binding.archiveFile)} != ${path.basename(target)}`);
-      // Hashing bytes on disk does not depend on the verifier's runtime, so the
-      // recorded archive digest is always checkable and always checked.
-      if (binding.archiveSha256 !== actualArchiveSha) {
-        fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: recorded archive digest ${binding.archiveSha256} does not match the archive (${actualArchiveSha})`);
-      }
-      // The declared manifest digest is checked against the committed manifest
-      // whenever verification has read it, in every stage combination.
-      const declaredManifest = state.manifest ?? loadDeclaredManifest(repoRoot);
-      const committedManifestSha = sha256Hex(readFileSync(path.join(repoRoot, MANIFEST_PATH)));
-      if (binding.manifestSha256 !== committedManifestSha) {
-        fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: recorded manifest digest ${binding.manifestSha256} does not match the committed manifest (${committedManifestSha})`);
-      }
-      const declared = declaredManifest;
-      const digest = declared?.aggregates?.filesSha256;
-      if (typeof digest !== 'string') fail('ARCHIVE_BINDING_MISSING', `${MANIFEST_PATH}: the manifest declares no \`aggregates.filesSha256\` for the binding to reference`);
-      if (binding.assetFilesSha256 !== digest) {
-        fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: asset digest ${binding.assetFilesSha256} does not match the manifest digest ${digest}`);
-      }
-      if (binding.assetFilesContentSha256 !== declared?.aggregates?.filesContentSha256) {
-        fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: content digest ${binding.assetFilesContentSha256} does not match the manifest digest ${declared?.aggregates?.filesContentSha256}`);
-      }
-      const declaredCount = declared.files.length;
-      // The receipt is the only place a reviewed source revision is recorded, and
-      // it lives outside every artifact it describes. Verification checks the
-      // revision against the packager-supplied expectation, and checks that the
-      // receipt's artifact digests describe the artifacts actually present.
-      const receiptSource = binding.sourceRevision ?? null;
-      if (receiptSource !== null) {
-        if (!/^[0-9a-f]{40}$/.test(receiptSource.commit ?? '')) {
-          fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: sourceRevision.commit must be a full 40-character lowercase commit SHA, found ${JSON.stringify(receiptSource.commit)}`);
-        }
-        if (receiptSource.treeState !== 'clean') {
-          fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: a qualified candidate must record treeState "clean", found ${JSON.stringify(receiptSource.treeState)}`);
-        }
-          if (expectedSourceRevision !== null && receiptSource.commit !== expectedSourceRevision.commit) {
-          fail(
-            'ARCHIVE_BINDING_SOURCE',
-            `${ARCHIVE_BINDING_PATH}: records source revision ${receiptSource.commit}, but this verification expected ${expectedSourceRevision.commit}`,
-            { recorded: receiptSource.commit, expected: expectedSourceRevision.commit },
-          );
-        }
-        if (expectedSourceRevision !== null && receiptSource.treeState !== expectedSourceRevision.treeState) {
-          fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: records treeState ${JSON.stringify(receiptSource.treeState)}, but this verification expected ${JSON.stringify(expectedSourceRevision.treeState)}`);
-        }
-      } else if (expectedSourceRevision !== null && expectedSourceRevision.qualification === QUALIFICATION_QUALIFIED) {
-        fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: no source revision is recorded, but a qualified revision (${expectedSourceRevision.commit}) was expected`);
-      }
-
-      if (binding.assetFileCount !== declaredCount) {
-        fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: asset file count ${binding.assetFileCount} does not match the manifest's ${declaredCount}`);
-      }
-      const importedCount = declared.counts.importedAssets;
-      if (binding.importedAssetFileCount !== importedCount) {
-        fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: imported asset count ${binding.importedAssetFileCount} does not match the manifest's ${importedCount}`);
-      }
-      if (binding.packagedFileCount !== binding.assetFileCount + 1) {
-        fail(
-          'ARCHIVE_BINDING_DIGEST',
-          `${ARCHIVE_BINDING_PATH}: packagedFileCount ${binding.packagedFileCount} must be the manifest-bound file count plus the manifest itself (${binding.assetFileCount + 1})`,
-        );
-      }
-      if (declared?.counts?.packagedFiles !== undefined && binding.packagedFileCount !== declared.counts.packagedFiles) {
-        fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: packagedFileCount ${binding.packagedFileCount} does not match the manifest's ${declared.counts.packagedFiles}`);
-      }
-
-      // `qualification` and `sourceRevision` are two encodings of one fact. They
-      // must agree, or a receipt could claim one state while carrying the other.
-      if (binding.qualification === QUALIFICATION_QUALIFIED) {
-        if (receiptSource === null) fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: qualification is "qualified" but no source revision is recorded`);
-      } else if (binding.qualification === QUALIFICATION_DRAFT) {
-        if (receiptSource !== null) fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: qualification is "draft" but a source revision is recorded`);
-      } else {
-        fail('ARCHIVE_BINDING_SHAPE', `${ARCHIVE_BINDING_PATH}: qualification must be "${QUALIFICATION_DRAFT}" or "${QUALIFICATION_QUALIFIED}", found ${JSON.stringify(binding.qualification)}`);
-      }
-      // A qualified candidate is only ever produced by validating a repository;
-      // the basis field says which path produced it, and only the build may claim
-      // it revalidated one.
-      const QUALIFIED_BASES = new Set(['qualified-from-repository', 'carried-forward-and-revalidated']);
-      if (binding.qualification === QUALIFICATION_QUALIFIED && !QUALIFIED_BASES.has(binding.qualificationBasis)) {
-        fail(
-          'ARCHIVE_BINDING_SOURCE',
-          `${ARCHIVE_BINDING_PATH}: qualificationBasis ${JSON.stringify(binding.qualificationBasis)} does not establish a qualified candidate; expected one of ${[...QUALIFIED_BASES].join(', ')}`,
-        );
-      }
-      if (typeof binding.buildRuntime?.node !== 'string' || typeof binding.buildRuntime?.zlib !== 'string') {
-        fail('ARCHIVE_BINDING_SHAPE', `${ARCHIVE_BINDING_PATH}: buildRuntime must record the producing node and zlib versions`);
-      }
-      return { archiveSha256: actualArchiveSha, assetFilesSha256: digest, qualification: binding.qualification, qualificationBasis: binding.qualificationBasis };
-    });
+    run(diagnostics, 'archive/binding', () => checkReceiptBinding(repoRoot, diagnostics, state, { archivePath: target, expectedSourceRevision }));
   } finally {
     rmSync(unpackRoot, { recursive: true, force: true });
   }
+}
+
+function checkReceiptBinding(repoRoot, diagnostics, state, { archivePath, expectedSourceRevision }) {
+  const bindingPath = path.join(repoRoot, ARCHIVE_BINDING_PATH);
+  if (!existsSync(bindingPath)) {
+    // The receipt is disposable build output. On a fresh checkout it is
+    // legitimately absent, and the archive's own integrity is already fully
+    // established by the layout, file-set, internal-manifest and
+    // self-verification checks above. What the receipt adds is the source
+    // revision and the toolchain-dependent artifact digests, so its absence
+    // is a note — unless a revision was explicitly asserted, in which case
+    // there is nothing to check the assertion against.
+    if (expectedSourceRevision !== null && expectedSourceRevision !== undefined) {
+      fail('ARCHIVE_BINDING_MISSING', `${ARCHIVE_BINDING_PATH}: a source revision was asserted but no receipt is present to record it`);
+    }
+    diagnostics.warn(
+      'archive/binding/absent',
+      `${ARCHIVE_BINDING_PATH}: no candidate receipt is present, so the reviewed source revision and the recorded artifact digests could not be checked; the archive itself verified on its content`,
+    );
+    return { receipt: null };
+  }
+  let binding;
+  try {
+    binding = JSON.parse(readFileSync(bindingPath, 'utf8'));
+  } catch (error) {
+    return fail('ARCHIVE_BINDING_PARSE', `${ARCHIVE_BINDING_PATH}: malformed JSON: ${error.message}`);
+  }
+  const actualArchiveSha = archivePath === null ? null : sha256Hex(readFileSync(archivePath));
+  const recordedRuntime = binding.buildRuntime ?? null;
+  if (recordedRuntime !== null && recordedRuntime.node !== process.version) {
+    diagnostics.warn(
+      'archive/binding/runtime-mismatch',
+      `${ARCHIVE_BINDING_PATH}: recorded by node ${recordedRuntime.node} (zlib ${recordedRuntime.zlib}), verifying under node ${process.version} (zlib ${process.versions.zlib}); the uncompressed tar is runtime-independent but the gzip framing is not, so byte equality is guaranteed within one pinned toolchain`,
+      { recorded: recordedRuntime, current: { node: process.version, zlib: process.versions.zlib } },
+    );
+  }
+  // Shape first: every declared field must be present and of the right type,
+  // so a missing field fails as a missing field rather than as a mismatch
+  // against `undefined`.
+  const REQUIRED_RECEIPT_FIELDS = [
+    ['receiptVersion', 'number'],
+    ['package', 'string'],
+    ['version', 'string'],
+    ['archiveFile', 'string'],
+    ['archiveSha256', 'string'],
+    ['manifestSha256', 'string'],
+    ['assetFilesSha256', 'string'],
+    ['assetFilesContentSha256', 'string'],
+    ['assetFileCount', 'number'],
+    ['importedAssetFileCount', 'number'],
+    ['packagedFileCount', 'number'],
+    ['qualification', 'string'],
+    ['qualificationBasis', 'string'],
+    ['buildRuntime', 'object'],
+  ];
+  const missing = REQUIRED_RECEIPT_FIELDS
+    .filter(([field, type]) => typeof binding[field] !== type)
+    .map(([field, type]) => `${field} (expected ${type}, found ${binding[field] === undefined ? 'nothing' : typeof binding[field]})`);
+  if (missing.length > 0) {
+    fail('ARCHIVE_BINDING_SHAPE', `${ARCHIVE_BINDING_PATH}: malformed or incomplete receipt: ${missing.join('; ')}`);
+  }
+
+  if (binding.package !== PACKAGE_NAME) fail('ARCHIVE_BINDING_IDENTITY', `${ARCHIVE_BINDING_PATH}: package ${JSON.stringify(binding.package)} != ${PACKAGE_NAME}`);
+  if (binding.version !== SPEC_VERSION) fail('ARCHIVE_BINDING_IDENTITY', `${ARCHIVE_BINDING_PATH}: version ${JSON.stringify(binding.version)} != ${SPEC_VERSION}`);
+  const expectedArchiveName = archivePath === null ? archiveFileName() : path.basename(archivePath);
+  if (binding.archiveFile !== expectedArchiveName) fail('ARCHIVE_BINDING_IDENTITY', `${ARCHIVE_BINDING_PATH}: archiveFile ${JSON.stringify(binding.archiveFile)} != ${expectedArchiveName}`);
+  // Hashing bytes on disk does not depend on the verifier's runtime, so the
+  // recorded archive digest is always checkable when verifying an archive.
+  if (actualArchiveSha !== null && binding.archiveSha256 !== actualArchiveSha) {
+    fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: recorded archive digest ${binding.archiveSha256} does not match the archive (${actualArchiveSha})`);
+  }
+  // The declared manifest digest is checked against the committed manifest
+  // whenever verification has read it, in every stage combination.
+  const declaredManifest = state.manifest ?? loadDeclaredManifest(repoRoot);
+  const committedManifestSha = sha256Hex(readFileSync(path.join(repoRoot, MANIFEST_PATH)));
+  if (binding.manifestSha256 !== committedManifestSha) {
+    fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: recorded manifest digest ${binding.manifestSha256} does not match the committed manifest (${committedManifestSha})`);
+  }
+  const declared = declaredManifest;
+  const digest = declared?.aggregates?.filesSha256;
+  if (typeof digest !== 'string') fail('ARCHIVE_BINDING_MISSING', `${MANIFEST_PATH}: the manifest declares no \`aggregates.filesSha256\` for the binding to reference`);
+  if (binding.assetFilesSha256 !== digest) {
+    fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: asset digest ${binding.assetFilesSha256} does not match the manifest digest ${digest}`);
+  }
+  if (binding.assetFilesContentSha256 !== declared?.aggregates?.filesContentSha256) {
+    fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: content digest ${binding.assetFilesContentSha256} does not match the manifest digest ${declared?.aggregates?.filesContentSha256}`);
+  }
+  const declaredCount = declared.files.length;
+  // The receipt is the only place a reviewed source revision is recorded, and
+  // it lives outside every artifact it describes. Verification checks the
+  // revision against the packager-supplied expectation, and checks that the
+  // receipt's artifact digests describe the artifacts actually present.
+  const receiptSource = binding.sourceRevision ?? null;
+  if (receiptSource !== null) {
+    if (!/^[0-9a-f]{40}$/.test(receiptSource.commit ?? '')) {
+      fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: sourceRevision.commit must be a full 40-character lowercase commit SHA, found ${JSON.stringify(receiptSource.commit)}`);
+    }
+    if (receiptSource.treeState !== 'clean') {
+      fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: a qualified candidate must record treeState "clean", found ${JSON.stringify(receiptSource.treeState)}`);
+    }
+    if (expectedSourceRevision !== null && receiptSource.commit !== expectedSourceRevision.commit) {
+      fail(
+        'ARCHIVE_BINDING_SOURCE',
+        `${ARCHIVE_BINDING_PATH}: records source revision ${receiptSource.commit}, but this verification expected ${expectedSourceRevision.commit}`,
+        { recorded: receiptSource.commit, expected: expectedSourceRevision.commit },
+      );
+    }
+    if (expectedSourceRevision !== null && receiptSource.treeState !== expectedSourceRevision.treeState) {
+      fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: records treeState ${JSON.stringify(receiptSource.treeState)}, but this verification expected ${JSON.stringify(expectedSourceRevision.treeState)}`);
+    }
+  } else if (expectedSourceRevision !== null && expectedSourceRevision.qualification === QUALIFICATION_QUALIFIED) {
+    fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: no source revision is recorded, but a qualified revision (${expectedSourceRevision.commit}) was expected`);
+  }
+
+  if (binding.assetFileCount !== declaredCount) {
+    fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: asset file count ${binding.assetFileCount} does not match the manifest's ${declaredCount}`);
+  }
+  const importedCount = declared.counts.importedAssets;
+  if (binding.importedAssetFileCount !== importedCount) {
+    fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: imported asset count ${binding.importedAssetFileCount} does not match the manifest's ${importedCount}`);
+  }
+  if (binding.packagedFileCount !== binding.assetFileCount + 1) {
+    fail(
+      'ARCHIVE_BINDING_DIGEST',
+      `${ARCHIVE_BINDING_PATH}: packagedFileCount ${binding.packagedFileCount} must be the manifest-bound file count plus the manifest itself (${binding.assetFileCount + 1})`,
+    );
+  }
+  if (declared?.counts?.packagedFiles !== undefined && binding.packagedFileCount !== declared.counts.packagedFiles) {
+    fail('ARCHIVE_BINDING_DIGEST', `${ARCHIVE_BINDING_PATH}: packagedFileCount ${binding.packagedFileCount} does not match the manifest's ${declared.counts.packagedFiles}`);
+  }
+
+  // `qualification` and `sourceRevision` are two encodings of one fact. They
+  // must agree, or a receipt could claim one state while carrying the other.
+  if (binding.qualification === QUALIFICATION_QUALIFIED) {
+    if (receiptSource === null) fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: qualification is "qualified" but no source revision is recorded`);
+  } else if (binding.qualification === QUALIFICATION_DRAFT) {
+    if (receiptSource !== null) fail('ARCHIVE_BINDING_SOURCE', `${ARCHIVE_BINDING_PATH}: qualification is "draft" but a source revision is recorded`);
+  } else {
+    fail('ARCHIVE_BINDING_SHAPE', `${ARCHIVE_BINDING_PATH}: qualification must be "${QUALIFICATION_DRAFT}" or "${QUALIFICATION_QUALIFIED}", found ${JSON.stringify(binding.qualification)}`);
+  }
+  // A qualified candidate is only ever produced by validating a repository;
+  // the basis field says which path produced it, and only the build may claim
+  // it revalidated one.
+  const QUALIFIED_BASES = new Set(['qualified-from-repository', 'carried-forward-and-revalidated']);
+  if (binding.qualification === QUALIFICATION_QUALIFIED && !QUALIFIED_BASES.has(binding.qualificationBasis)) {
+    fail(
+      'ARCHIVE_BINDING_SOURCE',
+      `${ARCHIVE_BINDING_PATH}: qualificationBasis ${JSON.stringify(binding.qualificationBasis)} does not establish a qualified candidate; expected one of ${[...QUALIFIED_BASES].join(', ')}`,
+    );
+  }
+  if (typeof binding.buildRuntime?.node !== 'string' || typeof binding.buildRuntime?.zlib !== 'string') {
+    fail('ARCHIVE_BINDING_SHAPE', `${ARCHIVE_BINDING_PATH}: buildRuntime must record the producing node and zlib versions`);
+  }
+  return { archiveSha256: actualArchiveSha ?? binding.archiveSha256, assetFilesSha256: digest, qualification: binding.qualification, qualificationBasis: binding.qualificationBasis };
 }
 
 // ---------------------------------------------------------------------------
