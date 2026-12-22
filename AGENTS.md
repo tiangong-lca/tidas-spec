@@ -22,9 +22,9 @@ checkPaths:
   - LICENSE
   - .gitignore
   - .docpact/config.yaml
-lastReviewedAt: 2026-12-07
-lastReviewedCommit: 635475b7d5e7c9015adca0e68dac34b50c74adb7
-lastReviewedNote: "Spec #58 added real cross-language $ref conformance tests and nested $id pointer-scope propagation, enforced pinned toolchain checks in publish-spec-release.yml, stopped check.mjs immediately on spawn errors, added hermetic tests for import-tidas-spec-source.mjs and update-schema-lock.mjs, deduplicated JSON/lock diffing, eliminated redundant schema-catalog traversal in verifyReferenceClosure, and removed dead script code/test stubs while preserving immutable release archives; repository ownership, branch policy, and guarded publication boundaries remain unchanged."
+lastReviewedAt: 2026-12-22
+lastReviewedCommit: 7717ce336b56283c9a67f948077bce0e01c9a5ef
+lastReviewedNote: "Spec #63 updated fast-uri from 3.1.7 to 3.1.9 in pnpm-lock.yaml to remediate four dev Dependabot advisories; repository ownership, branch policy, and guarded publication boundaries remain unchanged."
 related:
   - README.md
   - .docpact/config.yaml

@@ -26,9 +26,9 @@ checkPaths:
   - scripts/**
   - .github/workflows/**
   - docs/qualification.md
-lastReviewedAt: 2026-12-07
-lastReviewedCommit: 635475b7d5e7c9015adca0e68dac34b50c74adb7
-lastReviewedNote: "Spec #58 added real cross-language $ref conformance tests and nested $id pointer-scope propagation, enforced pinned toolchain checks in publish-spec-release.yml, stopped check.mjs on spawn failure, added hermetic import and schema-lock script tests, deduplicated JSON/lock diffing, eliminated redundant schema-catalog traversal, and cleaned dead script code/test stubs; candidate 0.3.2 build/verification contracts and historical tagged archives remain unchanged."
+lastReviewedAt: 2026-12-22
+lastReviewedCommit: 7717ce336b56283c9a67f948077bce0e01c9a5ef
+lastReviewedNote: "Spec #63 updated fast-uri from 3.1.7 to 3.1.9 in pnpm-lock.yaml to remediate four dev Dependabot advisories; candidate 0.3.2 build/verification contracts and historical tagged archives remain unchanged."
 related:
   - AGENTS.md
   - .docpact/config.yaml

@@ -1,8 +1,8 @@
 version: 1
 layout: repo
-lastReviewedAt: "2026-12-07"
-lastReviewedCommit: "635475b7d5e7c9015adca0e68dac34b50c74adb7"
-lastReviewedNote: "Spec #58 hardened build/check/release scripts, cross-language $ref and CLI script test coverage, and removed dead script code/test stubs while preserving immutable historical archives; ownership, coverage, routing, and review obligations remain unchanged."
+lastReviewedAt: "2026-12-22"
+lastReviewedCommit: "7717ce336b56283c9a67f948077bce0e01c9a5ef"
+lastReviewedNote: "Spec #63 updated fast-uri from 3.1.7 to 3.1.9 in pnpm-lock.yaml to remediate four dev Dependabot advisories; ownership, coverage, routing, and review obligations remain unchanged."
 
 catalog:
   repos:
