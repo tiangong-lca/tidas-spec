@@ -13,9 +13,9 @@ whenToUpdate:
 checkPaths:
   - .docpact/**
   - _docs/reference/governance-maintenance.md
-lastReviewedAt: 2026-12-07
-lastReviewedCommit: 635475b7d5e7c9015adca0e68dac34b50c74adb7
-lastReviewedNote: "Spec #58 reviewed unchanged governance maintenance boundaries alongside Phase-2 test hardening, release toolchain enforcement, and dead-script cleanup."
+lastReviewedAt: 2026-12-22
+lastReviewedCommit: 7717ce336b56283c9a67f948077bce0e01c9a5ef
+lastReviewedNote: "Spec #63 reviewed unchanged governance maintenance boundaries alongside the fast-uri 3.1.9 lockfile security update."
 ---
 
 The repository contract remains [AGENTS.md](../../AGENTS.md), and the published
