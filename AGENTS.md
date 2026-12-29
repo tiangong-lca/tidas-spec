@@ -23,7 +23,7 @@ checkPaths:
   - .gitignore
   - .docpact/config.yaml
 lastReviewedAt: 2026-12-30
-lastReviewedCommit: e80dbc8c7266a32af12b3b5452406a54684a8357
+lastReviewedCommit: 92a1284fec4d9bc3554397f7788e29b04ce896d7
 lastReviewedNote: "Spec #63 updated fast-uri from 3.1.7 to 3.1.9 in pnpm-lock.yaml to remediate four dev Dependabot advisories; repository ownership, branch policy, and guarded publication boundaries remain unchanged."
 related:
   - README.md
