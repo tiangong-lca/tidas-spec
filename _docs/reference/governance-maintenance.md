@@ -13,8 +13,8 @@ whenToUpdate:
 checkPaths:
   - .docpact/**
   - _docs/reference/governance-maintenance.md
-lastReviewedAt: 2026-12-22
-lastReviewedCommit: 7717ce336b56283c9a67f948077bce0e01c9a5ef
+lastReviewedAt: 2026-12-30
+lastReviewedCommit: e80dbc8c7266a32af12b3b5452406a54684a8357
 lastReviewedNote: "Spec #63 reviewed unchanged governance maintenance boundaries alongside the fast-uri 3.1.9 lockfile security update."
 ---
 
