@@ -26,8 +26,8 @@ checkPaths:
   - scripts/**
   - .github/workflows/**
   - docs/qualification.md
-lastReviewedAt: 2026-12-30
-lastReviewedCommit: 92a1284fec4d9bc3554397f7788e29b04ce896d7
+lastReviewedAt: 2026-12-07
+lastReviewedCommit: 635475b7d5e7c9015adca0e68dac34b50c74adb7
 lastReviewedNote: "Spec #58 added real cross-language $ref conformance tests and nested $id pointer-scope propagation, enforced pinned toolchain checks in publish-spec-release.yml, stopped check.mjs on spawn failure, added hermetic import and schema-lock script tests, deduplicated JSON/lock diffing, eliminated redundant schema-catalog traversal, and cleaned dead script code/test stubs; candidate 0.3.2 build/verification contracts and historical tagged archives remain unchanged."
 related:
   - AGENTS.md
