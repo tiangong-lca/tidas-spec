@@ -68,7 +68,10 @@ jobs:
           package-manager-cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Enable Corepack
-        run: corepack enable
+        run: |
+          mkdir -p "$RUNNER_TEMP/corepack-bin"
+          corepack enable --install-directory "$RUNNER_TEMP/corepack-bin"
+          echo "$RUNNER_TEMP/corepack-bin" >> "$GITHUB_PATH"
 
       - name: Provision the pinned pnpm
         # The version is named here explicitly. Corepack's own pin would live in
