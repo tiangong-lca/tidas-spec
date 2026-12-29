@@ -65,6 +65,7 @@ jobs:
           # step below compares archive contents rather than bytes when the
           # runtime differs from the one recorded in the candidate receipt.
           node-version: '24.19.0'
+          package-manager-cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Enable Corepack
         run: corepack enable
